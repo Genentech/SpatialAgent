@@ -679,7 +679,7 @@ def web_search(
     Examples:
         >>> result = web_search("latest scanpy version")  # Uses configured model
         >>> result = web_search("COVID-19 updates", model="gpt-5")
-        >>> result = web_search("spatial methods", model="claude-sonnet-4-5-20250929")
+        >>> result = web_search("spatial methods", model="claude-sonnet-4-6")
 
     Note:
         For academic paper search, use search_semantic_scholar() or query_pubmed() instead.
@@ -759,7 +759,7 @@ def _anthropic_web_search(
     import anthropic
 
     client = anthropic.Anthropic()
-    model = model or "claude-sonnet-4-5-20250929"
+    model = model or "claude-sonnet-4-6"
 
     # Build tool config
     tool_config = {

@@ -34,7 +34,7 @@ See `main.ipynb` for a quick overview.
 ```python
 from spatialagent.agent import SpatialAgent, make_llm
 
-llm = make_llm("claude-sonnet-4-5-20250929")
+llm = make_llm("claude-sonnet-4-6")
 agent = SpatialAgent(llm=llm, save_path="./experiments/demo/")
 
 result = agent.run(
