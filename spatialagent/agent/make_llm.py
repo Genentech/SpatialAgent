@@ -8,7 +8,7 @@ from langchain_core.callbacks.streaming_stdout import StreamingStdOutCallbackHan
 
 # Default recommended models (2025)
 DEFAULT_OPENAI_MODEL = "gpt-5"
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-6"
 DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
 
 # Default stop sequences - prevent multiple action blocks and observation hallucination
@@ -104,6 +104,7 @@ COST_RATES = {
     "o3-pro": {"input": 2.50, "output": 20.00},
     "gpt-4.1": {"input": 5.00, "output": 20.00},
     # Claude (latest)
+    "claude-sonnet-4-6": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4-5-20250929": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4-20250514": {"input": 3.00, "output": 15.00},
     "claude-sonnet-3-7-20250219": {"input": 3.00, "output": 15.00},
@@ -194,7 +195,7 @@ def make_llm(
         AZURE_DEPLOYMENT_NAME: Azure deployment name (defaults to model name)
 
     Args:
-        model: Model name (e.g., "gpt-4o", "claude-sonnet-4-5-20250929", "gemini-2.5-pro")
+        model: Model name (e.g., "gpt-4o", "claude-sonnet-4-6", "gemini-2.5-pro")
         temperature: Sampling temperature (0-1). Ignored for reasoning models.
         streaming: Enable streaming responses
         track_cost: Enable cost tracking (default: True)
@@ -290,12 +291,12 @@ def make_llm(
     if "claude" in model:
         from langchain_anthropic import ChatAnthropic
 
-        # Handle 1M context for Claude Sonnet 4.5 (beta)
-        if "claude-sonnet-4-5" in model and kwargs.get("use_1m_context"):
+        # Handle 1M context for Claude Sonnet 4.5 / 4.6
+        use_1m_context = kwargs.pop("use_1m_context", False)
+        if use_1m_context and ("claude-sonnet-4-5" in model or "claude-sonnet-4-6" in model):
             if "default_headers" not in kwargs:
                 kwargs["default_headers"] = {}
             kwargs["default_headers"]["anthropic-beta"] = "context-1m-2025-08-07"
-            kwargs.pop("use_1m_context")
 
         stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
 
