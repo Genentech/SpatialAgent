@@ -415,25 +415,11 @@ The system will retrieve relevant tools based on your task.
         # Build messages with system prompt (tool/skill context is in HumanMessage, only added once)
         messages = [SystemMessage(content=self.system_prompt)] + state["messages"]
 
-        # Local chat templates may treat a trailing assistant observation as a prefill.
-        local_chat = os.environ.get("CUSTOM_MODEL_BASE_URL")
-        if local_chat:
-            messages = [
-                HumanMessage(content=m.content)
-                if isinstance(m, AIMessage) and str(m.content).startswith("<observation>") else m
-                for m in messages
-            ]
-
         # Invoke LLM with error handling
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
             msg = str(response.content)
-            if local_chat:
-                if response.response_metadata.get("finish_reason") == "length":
-                    raise ValueError("Local model output was truncated.")
-                if msg.lstrip().startswith("<think>"):
-                    msg = msg.partition("</think>")[2].strip()
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
