@@ -45,18 +45,25 @@ result = agent.run(
 
 ### Ollama and vLLM
 
-Export the OpenAI-compatible endpoint and served model ID before running the notebook.
+In the notebook setup cell, choose the model ID that matches your server.
 
-```bash
-export CUSTOM_MODEL_BASE_URL=http://127.0.0.1:11434/v1  # Use port 8000 for vLLM
-export CUSTOM_MODEL_NAME=qwen3.6:35b  # Use the exact ID from /v1/models
+```python
+from spatialagent.agent.make_llm import DEFAULT_OLLAMA_MODEL, DEFAULT_VLLM_MODEL, LOCAL_MODELS, make_llm
+
+llm = make_llm(DEFAULT_OLLAMA_MODEL)  # Ollama on port 11434
+# llm = make_llm(DEFAULT_VLLM_MODEL)  # vLLM on port 8000
 ```
 
-Set `CUSTOM_MODEL_API_KEY` if required. With the URL set, `CUSTOM_MODEL_NAME`
-overrides the model passed to `make_llm()`. If you leave the name unset, you
-can pass `DEFAULT_OLLAMA_MODEL` or `DEFAULT_VLLM_MODEL` from
-`spatialagent.agent.make_llm` when the ID matches your server.
-Local chat has zero API cost. Embeddings and web search are configured separately.
+For another model or forwarded port, register the exact ID from `/v1/models`
+before calling `make_llm`. The agent and subagents share this mapping.
+
+```python
+LOCAL_MODELS["my-model"] = {"base_url": "http://127.0.0.1:18000/v1"}
+llm = make_llm("my-model")
+```
+
+Include `api_key` in the mapping if required. Local chat has zero API cost.
+Embeddings and web search are configured separately.
 
 ### Project Structure
 

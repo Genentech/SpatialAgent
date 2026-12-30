@@ -11,7 +11,7 @@ DEFAULT_OPENAI_MODEL = "gpt-5"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
 
-# Local examples. Use the exact model ID served by your endpoint.
+# Local model IDs must match the IDs served by the endpoint.
 DEFAULT_OLLAMA_MODEL = "qwen3.6:35b"
 DEFAULT_VLLM_MODEL = "nvidia/Qwen3.6-35B-A3B-NVFP4"
 
@@ -64,6 +64,11 @@ def _is_bedrock_model(model: str) -> bool:
 
 
 # Model configurations
+LOCAL_MODELS = {
+    DEFAULT_OLLAMA_MODEL: {"base_url": "http://127.0.0.1:11434/v1"},
+    DEFAULT_VLLM_MODEL: {"base_url": "http://127.0.0.1:8000/v1"},
+}
+
 # supports_temp: whether the model supports temperature parameter
 # supports_stop: whether the model supports stop sequences parameter
 AZURE_MODELS = {
@@ -189,8 +194,7 @@ def make_llm(
     """
     Create LLM instance. Supports OpenAI, Azure OpenAI, Anthropic, Bedrock, and Google Gemini.
 
-    CUSTOM_MODEL_BASE_URL routes chat to an OpenAI-compatible server.
-    CUSTOM_MODEL_NAME overrides the model argument only for this endpoint.
+    Models registered in LOCAL_MODELS use their OpenAI-compatible endpoint.
 
     Hosted configuration priority:
         1. AZURE_API_KEY + AZURE_API_ENDPOINT set → Azure OpenAI
@@ -211,24 +215,22 @@ def make_llm(
     Returns:
         LangChain chat model instance
     """
-    custom_base_url = os.environ.get("CUSTOM_MODEL_BASE_URL")
-
     # Setup callbacks
     callbacks = []
     if streaming:
         callbacks.append(StreamingStdOutCallbackHandler())
     if track_cost:
-        callbacks.append(CostCallback("local" if custom_base_url else model))
+        callbacks.append(CostCallback("local" if model in LOCAL_MODELS else model))
 
     # Ollama and vLLM expose OpenAI-compatible Chat Completions.
-    if custom_base_url:
+    if model in LOCAL_MODELS:
         from langchain_openai import ChatOpenAI
 
+        kwargs = {**LOCAL_MODELS[model], **kwargs}
+        kwargs.setdefault("api_key", "EMPTY")
         kwargs.setdefault("stop", kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES) or None)
         return ChatOpenAI(
-            model=os.environ.get("CUSTOM_MODEL_NAME") or model,
-            base_url=custom_base_url,
-            api_key=os.environ.get("CUSTOM_MODEL_API_KEY") or "EMPTY",
+            model=model,
             callbacks=callbacks,
             temperature=temperature,
             streaming=streaming,
