@@ -14,6 +14,8 @@ from os.path import exists
 from langchain_core.tools import tool
 from pydantic import Field
 
+from ..agent.make_llm import assistant_text
+
 # Module-level config (set via configure_subagent_tools)
 _config = {
     "save_path": "./experiments",
@@ -22,26 +24,6 @@ _config = {
 def configure_subagent_tools(save_path: str = "./experiments"):
     """Configure paths for subagent tools. Call this before using the tools."""
     _config["save_path"] = save_path
-
-# Default model for subagent LLM calls (fallback if agent model not set)
-DEFAULT_MODEL = "claude-sonnet-4-5-20250929"
-
-
-def _get_subagent_model() -> str:
-    """Get the model to use for subagent calls.
-
-    Uses the main agent's model if available, otherwise falls back to DEFAULT_MODEL.
-    Handles cases where model name resolution failed (returns "unknown").
-    """
-    try:
-        from ..agent import get_agent_model
-        model = get_agent_model()
-        # Fallback if model is empty or resolution failed ("unknown")
-        if not model or model == "unknown":
-            return DEFAULT_MODEL
-        return model
-    except ImportError:
-        return DEFAULT_MODEL
 
 
 def _resize_image_if_needed(image_path: str, max_size_bytes: int = 4_000_000) -> bytes:
@@ -121,13 +103,13 @@ def report_subagent(
     Returns:
         str: Summary of report generation with file path
     """
-    from ..agent import make_llm
+    from ..agent import get_agent_model, make_llm
     import glob
 
     save_path = save_path or _config["save_path"]
     print("🔬 Starting Deep Research Report Subagent...")
 
-    model = _get_subagent_model()
+    model = get_agent_model()
     print(f"   Using model: {model}")
     llm = make_llm(model, stop_sequences=[], max_tokens=16384)  # Higher limit for long reports
 
@@ -199,7 +181,7 @@ Provide a concise analysis (200-300 words) covering:
             ]
 
             response = llm.invoke(messages)
-            figure_analyses[fig_name] = response.content
+            figure_analyses[fig_name] = assistant_text(response)
 
         except Exception as e:
             figure_analyses[fig_name] = f"Could not analyze: {str(e)}"
@@ -370,7 +352,7 @@ Write the complete report now. Be specific, cite the actual figures generated, a
     ]
 
     response = llm.invoke(messages)
-    report_content = response.content
+    report_content = assistant_text(response)
 
     # === Add figure gallery at the end ===
     figure_gallery = "\n\n---\n\n## Appendix: Figure Gallery\n\n"
@@ -486,13 +468,13 @@ def verification_subagent(
     Returns:
         str: Detailed verification report with scores and recommendations
     """
-    from ..agent import make_llm
+    from ..agent import get_agent_model, make_llm
     import glob
 
     save_path = save_path or _config["save_path"]
     print("🔍 Starting Conclusion Verification Subagent...")
 
-    model = _get_subagent_model()
+    model = get_agent_model()
     print(f"   Using model: {model}")
     llm = make_llm(model, stop_sequences=[])
 
@@ -578,7 +560,7 @@ Be objective and critical. If conclusions are not supported, say so clearly."""}
             ]
 
             response = llm.invoke(messages)
-            figure_verifications[fig_name] = response.content
+            figure_verifications[fig_name] = assistant_text(response)
 
         except Exception as e:
             figure_verifications[fig_name] = f"Could not verify: {str(e)}"
@@ -725,7 +707,7 @@ Recommendation: [ACCEPT / REVISE / MAJOR REVISION NEEDED]
     ]
 
     response = llm.invoke(messages)
-    verification_report = response.content
+    verification_report = assistant_text(response)
 
     # Save verification report
     output_path = f"{save_path}/conclusion_verification.md"

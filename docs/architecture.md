@@ -34,10 +34,11 @@ Core tools (`execute_python`, `execute_bash`, `inspect_tool_code`, `query_pubmed
 ### Configuration
 
 ```python
+from spatialagent.agent import SpatialAgent, make_llm
+
 agent = SpatialAgent(
-    llm=make_llm("claude-sonnet-4-5-20250929"),
-    tool_selection_method="llm",      # "llm", "embedding", or "all"
-    tool_selection_model=None,        # None = use main agent's model
+    llm=make_llm(),
+    tool_retrieval_method="llm",  # "llm", "embedding", or "all"
 )
 ```
 
@@ -55,7 +56,7 @@ Skills are markdown templates in `spatialagent/skill/` that encode best practice
 
 ## Model Consistency
 
-All components use the same LLM as the main agent by default. When `SpatialAgent` is initialized, it calls `set_agent_model()` to share the model name and LLM instance with subcomponents (tool selectors, subagents).
+Tool and skill selectors use the main LLM. Subagents inherit its model name. Hosted web search has its own default, `DEFAULT_WEB_SEARCH_MODEL`. When `SpatialAgent` is initialized, it calls `set_agent_model()` to share the model name and LLM instance with subcomponents (tool selectors, subagents).
 
 ```python
 # In spatialagent/agent/__init__.py
@@ -69,12 +70,14 @@ Subagents and tool selectors retrieve the shared config via `get_agent_model()` 
 
 ### Model Name Resolution
 
-The system extracts the model name from the LLM instance by checking these attributes in order:
+For Azure v1, the factory preserves the underlying model ID in client metadata when the deployment name differs. Otherwise the agent checks these attributes in order.
 
-1. `model_name` (Claude, Gemini)
-2. `model` (some OpenAI configurations)
-3. `deployment_name` (Azure OpenAI)
-4. Fallback to `DEFAULT_CLAUDE_MODEL`
+1. `deployment_name` (legacy Azure deployments)
+2. `model_id` (Bedrock)
+3. `model_name` (OpenAI-compatible clients)
+4. `model` (Claude)
+
+Without a known parent model, subagents use the same default as `make_llm()`. See [chat model configuration](../README.md#chat-models) for hosted and local settings.
 
 ## Subagents
 
@@ -89,7 +92,7 @@ Subagents use `get_agent_model()` to inherit the main agent's model.
 
 ## Design Principles
 
-1. **Model Consistency** - All components use the same LLM by default
+1. **Model Consistency** - Subagents inherit the parent chat model
 2. **Skill-Driven** - Skills guarantee correct tools are loaded for known workflows
 3. **LLM-Based Selection** - More accurate than embeddings for domain-specific queries
 4. **Fallback Safety** - All components have sensible defaults

@@ -277,9 +277,10 @@ class HooksManager:
 
         try:
             from langchain_core.messages import HumanMessage
+            from .agent.make_llm import assistant_text
 
             response = self.llm.invoke([HumanMessage(content=prompt)])
-            output = str(response.content)
+            output = assistant_text(response)
 
             # Parse JSON decision from response
             try:

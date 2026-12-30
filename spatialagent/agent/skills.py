@@ -9,6 +9,7 @@ import os
 import logging
 from typing import Dict, List, Optional
 from langchain_core.prompts import ChatPromptTemplate
+from .make_llm import assistant_text
 
 
 class SkillManager:
@@ -166,7 +167,7 @@ For ANY question about gene sets, MSigDB, C6, oncogenic signatures, miRNA target
                 "num_skills": num_skills
             })
 
-            response = result.content.strip()
+            response = assistant_text(result).strip()
 
             # If response looks like verbose text (long and not a skill name), retry with stricter prompt
             if len(response) > 30 and response not in skill_names and "NO_MATCH" not in response:
@@ -186,7 +187,7 @@ For gene set membership, oncogenic signatures, miRNA, variant, or virus-host que
                 retry_result = retry_chain.invoke({
                     "task_query": query_for_matching
                 })
-                response = retry_result.content.strip()
+                response = assistant_text(retry_result).strip()
 
             if response == "NO_MATCH" or "NO_MATCH" in response:
                 logging.info("No skill template matches task")
@@ -419,7 +420,7 @@ Create a reusable workflow template:""")
                 "actions": "\n".join([f"- {act[:200]}..." for act in actions[:10]])
             })
 
-            skill_content = result.content.strip()
+            skill_content = assistant_text(result).strip()
 
             # Generate skill name from task
             name_prompt = ChatPromptTemplate.from_messages([
@@ -427,7 +428,7 @@ Create a reusable workflow template:""")
                 ("user", skill_content[:300])
             ])
             name_chain = name_prompt | llm
-            skill_name = name_chain.invoke({}).content.strip()
+            skill_name = assistant_text(name_chain.invoke({})).strip()
 
             # Export the skill
             return self.export_skill(skill_name, skill_content, save_dir)

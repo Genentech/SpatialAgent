@@ -12,6 +12,9 @@ from .make_llm import (
     DEFAULT_OPENAI_MODEL,
     DEFAULT_CLAUDE_MODEL,
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_WEB_SEARCH_MODEL,
+    DEFAULT_BEDROCK_MODEL,
+    default_chat_model,
     LOCAL_EMBEDDING_MODELS,
     DEFAULT_LOCAL_EMBEDDING_MODEL,
 )
@@ -30,7 +33,8 @@ def set_agent_model(model_name: str, llm=None):
 
 def get_agent_model() -> str:
     """Get the model name set by the main agent."""
-    return _agent_config["model"] or DEFAULT_CLAUDE_MODEL
+    model = _agent_config["model"]
+    return model if model and model != "unknown" else default_chat_model()
 
 def get_agent_llm():
     """Get the LLM instance set by the main agent."""

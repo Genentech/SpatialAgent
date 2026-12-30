@@ -8,6 +8,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 from langgraph.graph import StateGraph, END, START
 from langgraph.checkpoint.memory import MemorySaver
 
+from .make_llm import DEFAULT_WEB_SEARCH_MODEL, assistant_text, custom_model_only, make_llm
 from .make_prompt import AgentPrompts
 from .tool_system import ToolRegistry, EmbedToolRetriever, ToolExecutor, LLMToolSelector
 from .skills import SkillManager
@@ -37,13 +38,13 @@ class SpatialAgent:
         num_skills: int = 1,
         auto_interpret_figures: bool = True,
         act_timeout: int = 1800,
-        web_search_model: str = "gemini-3-flash-preview",
+        web_search_model: str | None = DEFAULT_WEB_SEARCH_MODEL,
     ):
         """
         Initialize SpatialAgent with dynamic tool loading.
 
         Args:
-            llm: Language model instance. If None, defaults to Claude Sonnet 4.5.
+            llm: Language model instance. If None, uses make_llm() with the configured default.
             tools: List of tool instances (LangChain tools). If None, auto-loads all tools.
             data_path: Path to reference data directory (default: "./data").
             save_path: Directory where all results should be saved (default: "./experiments").
@@ -58,15 +59,11 @@ class SpatialAgent:
             num_skills: Maximum number of skills to retrieve per query (default: 1).
             auto_interpret_figures: Automatically interpret generated figures using vision LLM (default: True).
             act_timeout: Timeout in seconds for each <act> code execution (default: 1800 = 30 minutes).
-            web_search_model: Model to use for web_search tool (default: "gemini-3-flash-preview").
-                If None, uses the agent's model. Set to a specific model like "gemini-3-flash-preview"
-                to always use that model for web search regardless of the agent's LLM.
+            web_search_model: Hosted search model, defaulting to Gemini Helium.
+                Pass None to use the agent's model for supported providers.
         """
-        # Default to Claude Sonnet 4.5 if no LLM provided
         if llm is None:
-            from .make_llm import make_llm, DEFAULT_CLAUDE_MODEL
-            print(f"No LLM provided, using default: {DEFAULT_CLAUDE_MODEL}", flush=True)
-            llm = make_llm(DEFAULT_CLAUDE_MODEL)
+            llm = make_llm()
         self.llm = llm
         self.tool_retrieval = tool_retrieval
         self.min_tools = min_tools
@@ -76,21 +73,20 @@ class SpatialAgent:
 
         # Set the model config for subagents and tool selectors to use
         from . import set_agent_model
-        # Extract model name from LLM if possible
-        # Check multiple attributes for different LLM types
-        # Priority: deployment_name (Azure) > model_id (Bedrock) > model_name > model (ensure it's a string)
-        model_name = None
-        for attr in ['deployment_name', 'model_id', 'model_name', 'model']:
-            val = getattr(llm, attr, None)
-            if val and isinstance(val, str):
-                model_name = val
-                break
+        # Azure v1 sends the deployment alias on the wire. Keep the underlying
+        # model ID for subagent routing and provider-specific parameters.
+        metadata = getattr(llm, "metadata", None) or {}
+        model_name = metadata.get("spatialagent_model")
+        if not model_name:
+            for attr in ("deployment_name", "model_id", "model_name", "model"):
+                val = getattr(llm, attr, None)
+                if val and isinstance(val, str):
+                    model_name = val
+                    break
         if not model_name:
             model_name = "unknown"
         set_agent_model(model_name, llm)
 
-        # web_search_model: if set (default "gemini-3-flash-preview"), use that model
-        # if None, use the agent's model for web search
         self.web_search_model = web_search_model if web_search_model else model_name
 
         # Observation accumulator for deep research reports
@@ -118,6 +114,8 @@ class SpatialAgent:
             print("Auto-loading tools from tool modules...", flush=True)
             from .utils import load_all_tools
             tools = load_all_tools(save_path=save_path, data_path=data_path)
+            if custom_model_only():
+                tools = [tool for tool in tools if tool.name != "web_search"]
             print(f"Loaded {len(tools)} tools", flush=True)
 
         # Register all tools
@@ -277,7 +275,9 @@ The system will retrieve relevant tools based on your task.
             tool_info = "\n".join(tool_descriptions)
 
         # Use existing SYSTEM_PROMPT template but with dynamic tool info
-        return AgentPrompts.SYSTEM_PROMPT(tool_info, save_path=self.save_path)
+        return AgentPrompts.SYSTEM_PROMPT(
+            tool_info, save_path=self.save_path, allow_bash="execute_bash" in self.tool_registry.tools
+        )
 
 
     def _build_graph(self) -> StateGraph:
@@ -406,20 +406,41 @@ The system will retrieve relevant tools based on your task.
                     if skill_context:
                         context_parts.append(skill_context)
                     context_msg = "[System Context]\n" + "\n\n".join(context_parts)
-                    state["messages"].append(HumanMessage(content=context_msg))
+                    # Keep the user's task last so small models do not answer a
+                    # copied example from a tool description or skill template.
+                    state["messages"].insert(-1, HumanMessage(content=context_msg))
                     self._context_injected = True
                     # Update count to include the context message we just added
                     # This prevents re-retrieval on subsequent _plan_node calls
                     self._last_human_msg_count = sum(1 for m in state["messages"] if isinstance(m, HumanMessage))
 
-        # Build messages with system prompt (tool/skill context is in HumanMessage, only added once)
-        messages = [SystemMessage(content=self.system_prompt)] + state["messages"]
+        # Keep the stored transcript intact, but present tool output as input
+        # to chat templates that treat a trailing assistant turn as a prefill.
+        local_chat = bool(os.getenv("CUSTOM_MODEL_BASE_URL", "").strip())
+        messages = [SystemMessage(content=self.system_prompt)]
+        for message in state["messages"]:
+            if (local_chat and isinstance(message, AIMessage)
+                    and isinstance(message.content, str) and message.content.startswith("<observation>")):
+                message = HumanMessage(content=message.content)
+            messages.append(message)
 
         # Invoke LLM with error handling
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
-            msg = str(response.content)
+            # Only parse visible text. Reasoning blocks may also contain tags.
+            msg = assistant_text(response)
+            if local_chat and not msg.strip():
+                # Retry once without executing anything or switching providers.
+                hint = HumanMessage(content=(
+                    "Return one visible <act> block to run code or one <conclude> "
+                    "block with your final answer. Use the latest observation if available."
+                ))
+                response = self.llm.invoke([*messages, hint])
+                msg = assistant_text(response)
+                if not msg.strip():
+                    reason = response.response_metadata.get("finish_reason", "unknown")
+                    raise ValueError(f"Empty custom model response after retry (finish_reason={reason}).")
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
@@ -956,7 +977,6 @@ The system will retrieve relevant tools based on your task.
         # Run the graph with streaming
         try:
             final_state = None
-            conclude_reached = False  # Track if conclude has been printed
 
             # Use stream_mode="values" to get full state updates
             logging.debug("Starting graph stream...")
@@ -967,21 +987,15 @@ The system will retrieve relevant tools based on your task.
                 next_step = state_update.get("next_step")
                 logging.debug(f"Stream step {step_count}: {len(messages)} messages, next_step={next_step}")
 
-                # Print any new messages (but stop after conclude)
-                for i in range(prev_message_count, len(messages)):
-                    if not conclude_reached:
-                        self._print_message(messages[i])
-                        # Check if this message contains conclude
-                        msg_content = messages[i].content if hasattr(messages[i], 'content') else ""
-                        if isinstance(msg_content, str) and "<conclude>" in msg_content:
-                            conclude_reached = True
+                for message in messages[prev_message_count:]:
+                    self._print_message(message)
 
                 prev_message_count = len(messages)
                 final_state = state_update
 
-                # Break the loop if we've reached the end state
-                if next_step == "end" or conclude_reached:
-                    logging.debug(f"Breaking stream loop: next_step={next_step}, conclude_reached={conclude_reached}")
+                # Only the planner decides to end. User instructions and tool
+                # observations may themselves contain a literal conclusion tag.
+                if next_step == "end":
                     break
 
             logging.debug(f"Stream loop ended after {step_count} steps")

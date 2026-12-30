@@ -11,6 +11,7 @@ import json
 import numpy as np
 from typing import Any, Dict, List, Optional, Callable
 from dataclasses import dataclass, field
+from .make_llm import assistant_text
 
 
 @dataclass
@@ -402,7 +403,7 @@ SELECTED TOOLS (JSON list of {self.min_tools}-{self.max_tools} tools):"""
         try:
             # Call LLM for selection
             response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = assistant_text(response)
 
             # Parse JSON response
             import re
@@ -448,7 +449,7 @@ Respond in JSON format:
 
         try:
             response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = assistant_text(response)
 
             # Parse JSON response
             import re

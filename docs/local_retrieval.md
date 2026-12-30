@@ -1,6 +1,6 @@
 # Local Embedding Setup
 
-SpatialAgent uses local embeddings by default for tool retrieval and database search tools. No API keys or rate limits needed.
+Embedding-based tool retrieval uses local embeddings. Database searches use an API by default, independently of the chat server.
 
 ## Available Models
 
@@ -14,10 +14,10 @@ These are defined in `spatialagent/agent/make_llm.py` as `LOCAL_EMBEDDING_MODELS
 
 ## Configuration
 
-Local embeddings are enabled by default. To switch to API-based embeddings:
+To use local embeddings for database searches, set the following variable before starting Python.
 
 ```bash
-export USE_LOCAL_EMBEDDINGS=false
+export USE_LOCAL_EMBEDDINGS=true
 ```
 
 To change the local model:
@@ -28,9 +28,9 @@ export LOCAL_EMBEDDING_MODEL=pubmedbert
 
 ## Usage
 
-### Automatic (default)
+### Automatic selection
 
-The `ToolRegistry` in `tool_system.py` uses `qwen3-0.6b` by default for tool retrieval. Database search tools (`search_panglao`, `search_cellmarker2`, `extract_czi_markers`) also use local embeddings when `USE_LOCAL_EMBEDDINGS` is not set to `false`.
+The `ToolRegistry` in `tool_system.py` uses `qwen3-0.6b` by default for tool retrieval. Database search tools (`search_panglao`, `search_cellmarker2`, `extract_czi_markers`) also use local embeddings when `USE_LOCAL_EMBEDDINGS=true`.
 
 ### Programmatic
 
@@ -43,8 +43,8 @@ emb = make_llm_emb_local()
 # Use a specific model
 emb = make_llm_emb_local("pubmedbert")
 
-# make_llm_emb() also defaults to local
-emb = make_llm_emb()  # Returns local model unless USE_LOCAL_EMBEDDINGS=false
+# Override the environment for one call
+emb = make_llm_emb(use_local=True)
 
 # Embed texts
 vectors = emb.embed_documents(["CD4+ T cell", "B lymphocyte"])
@@ -63,7 +63,7 @@ emb = LocalEmbeddings("sentence-transformers/all-mpnet-base-v2")
 
 ## API Fallback
 
-When `USE_LOCAL_EMBEDDINGS=false`, `make_llm_emb()` falls back to Azure OpenAI or a custom endpoint. See `make_llm.py` for configuration details.
+When `USE_LOCAL_EMBEDDINGS=false`, `make_llm_emb()` uses a custom embedding endpoint or falls back to Azure OpenAI. With `CUSTOM_MODEL_ONLY=true`, Azure fallback and automatic embedding downloads are disabled. Use a cached local model or set `CUSTOM_EMBED_BASE_URL`.
 
 ## Troubleshooting
 

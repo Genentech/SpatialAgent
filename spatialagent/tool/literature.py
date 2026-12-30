@@ -17,6 +17,8 @@ from urllib.parse import urljoin
 from langchain_core.tools import tool
 from pydantic import Field
 
+from ..agent.make_llm import DEFAULT_CLAUDE_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_WEB_SEARCH_MODEL, custom_model_only
+
 
 # =============================================================================
 # Tool 1: Query PubMed
@@ -663,7 +665,7 @@ def web_search(
 
     Args:
         query: The search query string.
-        model: Model name (e.g., "gemini-3-flash-preview"). Provider is inferred from this.
+        model: Model name (e.g., "gemini-helium"). Provider is inferred from this.
             If not set, falls back to DEFAULT_WEB_SEARCH_PROVIDER env var or available API keys.
         max_results: Maximum number of search results (where supported).
         allowed_domains: Optional list of domains to restrict search to.
@@ -678,13 +680,17 @@ def web_search(
 
     Examples:
         >>> result = web_search("latest scanpy version")  # Uses configured model
-        >>> result = web_search("COVID-19 updates", model="gpt-5")
-        >>> result = web_search("spatial methods", model="claude-sonnet-4-5-20250929")
+        >>> result = web_search("COVID-19 updates", model=DEFAULT_OPENAI_MODEL)
+        >>> result = web_search("spatial methods", model=DEFAULT_CLAUDE_MODEL)
 
     Note:
         For academic paper search, use search_semantic_scholar() or query_pubmed() instead.
     """
     import os
+
+    if custom_model_only():
+        return {"provider": None, "model": model, "response": None, "citations": [],
+                "error": "Hosted web search is disabled by CUSTOM_MODEL_ONLY."}
 
     # Detect provider from model name
     provider = None
@@ -702,6 +708,7 @@ def web_search(
         default_provider = os.environ.get("DEFAULT_WEB_SEARCH_PROVIDER", "").lower()
         if default_provider in ["anthropic", "openai", "google"]:
             provider = default_provider
+            model = None  # Use the selected provider's search model for local chat aliases.
 
     # Fallback: Auto-detect based on available API keys
     if not provider:
@@ -759,7 +766,7 @@ def _anthropic_web_search(
     import anthropic
 
     client = anthropic.Anthropic()
-    model = model or "claude-sonnet-4-5-20250929"
+    model = model or DEFAULT_CLAUDE_MODEL
 
     # Build tool config
     tool_config = {
@@ -818,7 +825,7 @@ def _openai_web_search(
     from openai import OpenAI
 
     client = OpenAI()
-    model = model or "gpt-4o"
+    model = model or DEFAULT_OPENAI_MODEL
 
     # Build tool config
     tool_config = {"type": "web_search"}
@@ -866,7 +873,7 @@ def _google_web_search(
 
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     client = genai.Client(api_key=api_key)
-    model = model or "gemini-3-flash-preview"
+    model = model or DEFAULT_WEB_SEARCH_MODEL
 
     response = client.models.generate_content(
         model=model,

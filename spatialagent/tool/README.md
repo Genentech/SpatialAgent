@@ -155,9 +155,9 @@
 ### Through Agent (Recommended)
 
 ```python
-from spatialagent.agent import SpatialAgent, make_llm
+from spatialagent.agent import DEFAULT_CLAUDE_MODEL, SpatialAgent, make_llm
 
-llm = make_llm("claude-sonnet-4-5-20250929")
+llm = make_llm()
 agent = SpatialAgent(llm=llm, save_path="./experiments/")
 
 # Agent auto-selects tools based on the task
@@ -166,23 +166,23 @@ result = agent.run("Annotate cell types in my spatial data at './data/spatial.h5
 
 ### Web Search Configuration
 
-The `web_search` tool supports multiple providers (Anthropic, OpenAI, Google). By default, it uses `gemini-3-flash-preview` for fast and cost-effective searches regardless of the agent's LLM.
+The `web_search` tool supports Anthropic, OpenAI and Google. It defaults to `gemini-helium` independently of the chat provider. The remote Ollama example sets `CUSTOM_MODEL_ONLY=true`, which excludes hosted web search from automatic tool loading and blocks direct calls to the tool.
 
 ```python
-# Default: uses gemini-3-flash-preview for web search (fast & cheap)
+# Use the default Gemini search model
 agent = SpatialAgent(llm=llm)
 
 # Use agent's model for web search (same provider as agent)
 agent = SpatialAgent(llm=llm, web_search_model=None)
 
 # Force a specific model for web search
-agent = SpatialAgent(llm=llm, web_search_model="claude-sonnet-4-5-20250929")
+agent = SpatialAgent(llm=llm, web_search_model=DEFAULT_CLAUDE_MODEL)
 ```
 
 | `web_search_model` | Web search uses |
 |--------------------|-----------------|
-| `"gemini-3-flash-preview"` (default) | Google Gemini 3 Flash |
-| `None` | Agent's model/provider |
+| `"gemini-helium"` (default) | Google Gemini Helium |
+| `None` | Agent's model for a supported provider, otherwise the configured search provider or available API keys |
 | `"claude-*"` | Anthropic |
 | `"gpt-*"` | OpenAI |
 

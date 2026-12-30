@@ -25,6 +25,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from pydantic import Field
 
+from ..agent.make_llm import assistant_text
+
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
@@ -39,22 +41,6 @@ def configure_interpretation_tools(save_path: str = "./experiments"):
 
 # Default paths for data files
 DEFAULT_DATA_PATH = "./data"
-
-# Default model for subagent LLM calls (fallback if agent model not set)
-DEFAULT_SUBAGENT_MODEL = "claude-sonnet-4-5-20250929"
-
-def _get_subagent_model() -> str:
-    """Get the model to use for subagent calls.
-
-    Uses the main agent's model if available, otherwise falls back to DEFAULT_SUBAGENT_MODEL.
-    """
-    try:
-        from ..agent import get_agent_model
-        model = get_agent_model()
-        return model if model else DEFAULT_SUBAGENT_MODEL
-    except ImportError:
-        return DEFAULT_SUBAGENT_MODEL
-
 
 # Heavy imports moved inside tools:
 # - scanpy (2-3s import time)
@@ -173,7 +159,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = assistant_text(llm.invoke(messages))
 
     # Parse response
     annotations = {}
@@ -237,7 +223,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = assistant_text(llm.invoke(messages))
 
     # Parse response
     annotations = {}
@@ -316,10 +302,10 @@ def annotate_cell_types(
     """
     import scanpy as sc
     import matplotlib.pyplot as plt
-    from ..agent import make_llm
+    from ..agent import get_agent_model, make_llm
 
     save_path = save_path or _config["save_path"]
-    llm = make_llm(_get_subagent_model(), stop_sequences=[])
+    llm = make_llm(get_agent_model(), stop_sequences=[])
     output_path = f"{save_path}/celltype_annotated.h5ad"
 
     if exists(output_path):
@@ -693,7 +679,7 @@ OUTPUT FORMAT (one line per niche, no markdown):
         ]
 
     # Single LLM call for all niches
-    response = llm.invoke(messages).content
+    response = assistant_text(llm.invoke(messages))
 
     # Parse response - only accept valid niche IDs
     annotations = {}
@@ -773,7 +759,7 @@ OUTPUT FORMAT (one line per niche, no markdown, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = assistant_text(llm.invoke(messages))
 
     # Parse response
     merged_names = {}
@@ -831,11 +817,11 @@ def annotate_tissue_niches(
     import scanpy as sc
     import matplotlib.pyplot as plt
     import json
-    from ..agent import make_llm
+    from ..agent import get_agent_model, make_llm
 
     save_path = save_path or _config["save_path"]
     # Single LLM for all operations (vision-capable)
-    llm = make_llm(_get_subagent_model(), stop_sequences=[])
+    llm = make_llm(get_agent_model(), stop_sequences=[])
 
     output_path = f"{save_path}/niche_annotated.h5ad"
 
@@ -1000,14 +986,14 @@ def interpret_figure(
         - Key findings
         - Suggested follow-up analyses
     """
-    from ..agent import make_llm
+    from ..agent import get_agent_model, make_llm
 
     # Validate image exists
     if not exists(image_path):
         return f"ERROR: Image file not found at {image_path}"
 
     # Create vision LLM instance
-    llm = make_llm(_get_subagent_model(), stop_sequences=[])
+    llm = make_llm(get_agent_model(), stop_sequences=[])
 
     # Determine image type
     ext = image_path.lower().split('.')[-1]
@@ -1041,6 +1027,6 @@ Format: One line for what you observe, then 2-3 key biological findings as bulle
     # Get interpretation
     response = llm.invoke(messages)
 
-    return response.content
+    return assistant_text(response)
 
 
