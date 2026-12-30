@@ -9,7 +9,6 @@ All tools are standalone functions following Biomni pattern.
 
 # Lightweight imports - keep at module level
 import os
-import re
 import pandas as pd
 import numpy as np
 from typing import Annotated, Literal
@@ -160,20 +159,6 @@ def search_panglao(
 # Tool 2: CZI Dataset Retrieval
 # =============================================================================
 
-def _czi_organism(query: str, organism: str | None) -> str | None:
-    """Keep an explicit species filter when the model puts it in the query."""
-    species = {
-        "Mus musculus": ("mouse", "mice", "murine", "mus musculus"),
-        "Homo sapiens": ("human", "humans", "homo sapiens"),
-    }
-    if organism:
-        return next((name for name, terms in species.items()
-                     if organism.strip().lower() in terms), organism)
-    matches = [name for name, terms in species.items()
-               if any(re.search(rf"\b{term}\b", query, re.IGNORECASE) for term in terms)]
-    return matches[0] if len(matches) == 1 else None
-
-
 @tool
 def search_czi_datasets(
     query: Annotated[str, Field(description="Query describing the condition or context (e.g., 'breast cancer', 'normal development'). Do NOT include organism or tissue here — use the dedicated parameters instead.")],
@@ -228,9 +213,6 @@ def search_czi_datasets(
 
     df = pd.read_csv(metadata_path)
 
-    # Some local models only supply the free-text query. Embedding similarity
-    # alone may rank human samples first for a mouse query.
-    organism = _czi_organism(query, organism)
     # Pre-filter by organism and tissue with controlled relaxation
     filter_warnings = []
     applied_organism = None

@@ -15,8 +15,8 @@ langchain>=1.0,<2.0
 langchain-anthropic>=1.0,<2.0
 langchain-core>=1.0,<2.0
 langchain-openai>=1.0.1,<2.0
-langchain-google-genai>=4.0,<5.0
-google-genai>=2.20,<3.0  # Google Gemini web search
+langchain-google-genai>=2.0,<3.0
+google-genai>=1.0,<2.0  # Google Gemini web search
 langgraph>=1.0,<2.0
 langsmith>=0.3.45,<1.0
 

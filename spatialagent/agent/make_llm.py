@@ -1,4 +1,6 @@
-"""Chat and embedding clients for hosted and OpenAI-compatible endpoints."""
+"""
+Simplified LLM Factory for Azure OpenAI, OpenAI, Anthropic Claude, Google Gemini, and AWS Bedrock
+"""
 
 import os
 from pathlib import Path
@@ -7,31 +9,27 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.callbacks.streaming_stdout import StreamingStdOutCallbackHandler
+
 from langchain_core.messages.utils import count_tokens_approximately
 
 # Resolve the project file even when a notebook uses another working directory.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
-# Keep the main agent, subagents, and provider-specific web searches in sync.
-DEFAULT_OPENAI_MODEL = "gpt-6.3-astra"
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
-DEFAULT_GEMINI_MODEL = "gemini-4-carbon"
-DEFAULT_WEB_SEARCH_MODEL = "gemini-helium"
-DEFAULT_BEDROCK_MODEL = f"global.anthropic.{DEFAULT_CLAUDE_MODEL}"
+# Default recommended models (2025)
+DEFAULT_OPENAI_MODEL = "gpt-5"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
 
 # Default stop sequences - prevent multiple action blocks and observation hallucination
 DEFAULT_STOP_SEQUENCES = ["</act>", "</conclude>"]
 
 # Models that don't support stop sequences (for string matching in fallback paths)
-NO_STOP_MODELS = ("gpt-5", "gpt5", "gpt-6", "gpt6")
+NO_STOP_MODELS = ("gpt-5", "gpt5")
 
 # Bedrock model prefixes (Claude via AWS)
 BEDROCK_MODEL_PREFIXES = (
     "anthropic.claude-",      # Standard Bedrock Claude
     "us.anthropic.claude-",   # Cross-region inference
-    "global.anthropic.claude-",
-    "eu.anthropic.claude-",
-    "apac.anthropic.claude-",
     "amazon.titan-",
     "meta.llama-",
     "mistral.",
@@ -46,9 +44,28 @@ class BedrockConfig:
     REGION = os.environ.get("AWS_REGION", "us-west-2")
 
 
+# Extended Thinking for Bedrock (uncomment to use)
+# Ref: https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference-extended-thinking.html
+# def bedrock_converse_with_thinking(model_id, messages, budget_tokens=10000, max_tokens=16000):
+#     import boto3
+#     client = boto3.Session(profile_name="spatialagent").client("bedrock-runtime", region_name="us-west-2")
+#     response = client.converse(
+#         modelId=model_id, messages=messages,
+#         inferenceConfig={"maxTokens": max_tokens},
+#         additionalModelRequestFields={"thinking": {"type": "enabled", "budget_tokens": budget_tokens}}
+#     )
+#     result = {"thinking": "", "text": "", "usage": response.get("usage", {})}
+#     for block in response.get("output", {}).get("message", {}).get("content", []):
+#         if "reasoningContent" in block:
+#             result["thinking"] = block["reasoningContent"].get("reasoningText", {}).get("text", "")
+#         elif "text" in block:
+#             result["text"] = block["text"]
+#     return result
+
+
 def _is_bedrock_model(model: str) -> bool:
     """Check if model is an AWS Bedrock model."""
-    return model.startswith(BEDROCK_MODEL_PREFIXES)
+    return any(model.startswith(prefix) for prefix in BEDROCK_MODEL_PREFIXES)
 
 
 # Model configurations
@@ -81,9 +98,11 @@ AZURE_ENDPOINTS = {
 
 AZURE_API_VERSION = "2025-04-01-preview"
 
-# Estimated USD per million text tokens, excluding caching, long-context tiers and tools.
+# Cost rates (dollars per 1M tokens)
+# NOTE: We ensure good support for the models listed here. Other models (e.g., o-mini, gemini-flash)
+# are not guaranteed to be fully supported by the current implementation.
 COST_RATES = {
-    DEFAULT_OPENAI_MODEL: {"input": 8.00, "output": 40.00},
+    # OpenAI/Azure (2025+) - same models available via both endpoints
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-5": {"input": 1.25, "output": 10.00},
     "gpt-5-codex": {"input": 1.25, "output": 10.00},
@@ -93,18 +112,13 @@ COST_RATES = {
     "o3": {"input": 1.25, "output": 10.00},
     "o3-pro": {"input": 2.50, "output": 20.00},
     "gpt-4.1": {"input": 5.00, "output": 20.00},
-    # Claude
-    DEFAULT_CLAUDE_MODEL: {"input": 2.00, "output": 10.00},
-    "claude-opus-5-6": {"input": 4.00, "output": 20.00},
-    "claude-haiku-5-5": {"input": 0.10, "output": 0.50},
+    # Claude (latest)
     "claude-sonnet-4-5-20250929": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4-20250514": {"input": 3.00, "output": 15.00},
     "claude-sonnet-3-7-20250219": {"input": 3.00, "output": 15.00},
     "claude-haiku-4-5-20251001": {"input": 0.80, "output": 4.00},
     "claude-opus-4-5-20251101": {"input": 15.00, "output": 75.00},
     # Gemini (available models)
-    DEFAULT_GEMINI_MODEL: {"input": 4.00, "output": 20.00},
-    DEFAULT_WEB_SEARCH_MODEL: {"input": 1.50, "output": 7.50},
     "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
     "gemini-3-pro-preview": {"input": 2.00, "output": 12.00},
     # AWS Bedrock Claude models (same pricing as direct Anthropic API)
@@ -121,8 +135,7 @@ class CostCallback(BaseCallbackHandler):
     def __init__(self, model: str, *, custom_endpoint: bool = False):
         self.model = model
         # A local server can use any alias, including a hosted model's name.
-        rate_key = model.removeprefix("global.anthropic.")
-        self.rates = None if custom_endpoint else COST_RATES.get(rate_key)
+        self.rates = None if custom_endpoint else COST_RATES.get(model, {"input": 2.0, "output": 2.0})
         self.total_cost = 0.0
         self.total_tokens = {"input": 0, "output": 0}
         self.num_calls = 0
@@ -202,9 +215,47 @@ class _ContextLimit(BaseCallbackHandler):
             raise ValueError("Set CUSTOM_MODEL_MAX_TOKENS below CUSTOM_MODEL_CONTEXT_WINDOW.")
         self.budget = window - output
 
+    @staticmethod
+    def estimate(messages):
+        return count_tokens_approximately(messages, chars_per_token=3, extra_tokens_per_message=6)
+
+    def compact_actions(self, messages):
+        """Shorten oversized planner inputs without changing the saved transcript."""
+        from langchain_core.messages import AIMessage
+
+        if self.estimate(messages) <= self.budget:
+            return messages
+        messages = list(messages)
+        # Drop oldest completed steps first. Never split an action from its
+        # result, remove a user request or discard the latest observation.
+        i = 0
+        while i + 2 < len(messages):
+            action, result = messages[i:i + 2]
+            if (isinstance(action, AIMessage) and isinstance(result, AIMessage)
+                    and isinstance(action.content, str) and "<act>" in action.content
+                    and isinstance(result.content, str) and result.content.startswith("<observation>")):
+                del messages[i:i + 2]
+                if self.estimate(messages) <= self.budget:
+                    return messages
+            else:
+                i += 1
+        for i, (action, result) in enumerate(zip(messages, messages[1:])):
+            if not (isinstance(action, AIMessage) and isinstance(result, AIMessage)
+                    and isinstance(action.content, str) and isinstance(result.content, str)
+                    and result.content.startswith("<observation>")):
+                continue
+            before, _, code = action.content.partition("<act>")
+            body, end, after = code.partition("</act>")
+            if end and len(body) > 128:
+                content = before + "[Executed code omitted for context length.]" + after
+                messages[i] = action.model_copy(update={"content": content})
+                if self.estimate(messages) <= self.budget:
+                    break
+        return messages
+
     def on_chat_model_start(self, serialized, messages, **kwargs):
         for batch in messages:
-            estimate = count_tokens_approximately(batch, chars_per_token=3, extra_tokens_per_message=6)
+            estimate = self.estimate(batch)
             if estimate > self.budget:
                 raise ValueError(
                     f"Estimated {estimate} input tokens exceed the {self.budget}-token budget. "
@@ -263,13 +314,12 @@ def make_llm(
     if track_cost:
         callbacks.append(CostCallback(model, custom_endpoint=bool(custom_url)))
 
-    stop_sequences = kwargs.pop("stop_sequences", kwargs.pop("stop", DEFAULT_STOP_SEQUENCES))
-
     # A served alias may itself look like a hosted model. Never infer a cloud
     # provider, key, or Responses API route from that alias.
     if custom_url:
         from langchain_openai import ChatOpenAI
 
+        stop_sequences = kwargs.pop("stop_sequences", kwargs.pop("stop", DEFAULT_STOP_SEQUENCES))
         kwargs.setdefault("use_responses_api", False)
         if timeout := os.getenv("CUSTOM_MODEL_TIMEOUT"):
             kwargs.setdefault("timeout", float(timeout))
@@ -298,32 +348,21 @@ def make_llm(
             **kwargs
         )
 
-    # Current Claude versions (including Bedrock profiles) reject sampling
-    # parameters. Gemini 4 also deprecates them.
-    if model.startswith(("gemini-4-", "gemini-helium")) or any(
-        family in model for family in (
-            "claude-sonnet-5", "claude-opus-5", "claude-haiku-5", "claude-fable-5",
-        )
-    ):
-        temperature = None
-        kwargs.pop("top_p", None)
-        kwargs.pop("top_k", None)
-
+    # Google Gemini (using OpenAI-compatible endpoint for consistent response format)
     if "gemini" in model:
         from langchain_openai import ChatOpenAI
 
-        # Passing None lets the OpenAI SDK fall back to OPENAI_API_KEY.
-        gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not gemini_key:
-            raise ValueError("Set GEMINI_API_KEY or GOOGLE_API_KEY for Gemini.")
+        # Stop sequences for Gemini
+        stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
+
         return ChatOpenAI(
             model=model,
             temperature=temperature,
             streaming=streaming,
-            api_key=gemini_key,
+            api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             callbacks=callbacks,
-            stop=stop_sequences or None,
+            stop=stop_sequences,
             **kwargs
         )
 
@@ -356,13 +395,16 @@ def make_llm(
             config=bedrock_config,
         )
 
+        # Stop sequences for Bedrock
+        stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
+
         # Use ChatBedrockConverse (newer API with proper stop_sequences support)
         return ChatBedrockConverse(
             model=model,
             client=bedrock_client,
             temperature=temperature,
             max_tokens=kwargs.pop("max_tokens", 8192),
-            stop_sequences=stop_sequences or None,
+            stop_sequences=stop_sequences,
             callbacks=callbacks,
             **kwargs
         )
@@ -372,10 +414,13 @@ def make_llm(
         from langchain_anthropic import ChatAnthropic
 
         # Handle 1M context for Claude Sonnet 4.5 (beta)
-        if kwargs.pop("use_1m_context", False) and "claude-sonnet-4-5" in model:
+        if "claude-sonnet-4-5" in model and kwargs.get("use_1m_context"):
             if "default_headers" not in kwargs:
                 kwargs["default_headers"] = {}
             kwargs["default_headers"]["anthropic-beta"] = "context-1m-2025-08-07"
+            kwargs.pop("use_1m_context")
+
+        stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
 
         return ChatAnthropic(
             model=model,
@@ -383,78 +428,120 @@ def make_llm(
             max_tokens=kwargs.pop("max_tokens", 8192),
             streaming=streaming,
             callbacks=callbacks,
-            stop_sequences=stop_sequences or None,
+            stop_sequences=stop_sequences,
             **kwargs
         )
 
-    azure_api_key = os.getenv("AZURE_API_KEY")
-    azure_endpoint = os.getenv("AZURE_API_ENDPOINT")
-    if use_azure is not False and azure_api_key and azure_endpoint:
-        from langchain_openai import ChatOpenAI
+    # Azure OpenAI (configured via environment variables)
+    azure_api_key = os.environ.get("AZURE_API_KEY", "")
+    azure_endpoint = os.environ.get("AZURE_API_ENDPOINT", "")
 
-        # Azure v1 takes the deployment name as the model. No dated preview
-        # API or assumption about the region of a new deployment is needed.
-        deployment = os.getenv("AZURE_DEPLOYMENT_NAME") or model
-        base_url = azure_endpoint.rstrip("/")
-        if not base_url.endswith("/openai/v1"):
-            base_url += "/openai/v1"
-        if any(x in model.lower() or x in deployment.lower() for x in NO_STOP_MODELS):
-            temperature = stop_sequences = None
-        if deployment != model:
-            # Subagents need the underlying model's parameter restrictions.
-            kwargs["metadata"] = {**(kwargs.get("metadata") or {}), "spatialagent_model": model}
-        return ChatOpenAI(
-            model=deployment,
-            base_url=base_url,
-            api_key=azure_api_key,
-            streaming=streaming,
-            callbacks=callbacks,
-            temperature=temperature,
-            stop=stop_sequences or None,
-            **kwargs
-        )
-
-    # Preserve the existing regional deployments for explicitly named older models.
-    if use_azure is not False and model in AZURE_MODELS:
+    if azure_api_key and azure_endpoint:
         from langchain_openai import AzureChatOpenAI
 
-        config = AZURE_MODELS[model]
-        endpoint = AZURE_ENDPOINTS[config["region"]]
-        return AzureChatOpenAI(
-            azure_deployment=model,
-            azure_endpoint=endpoint["url"],
-            openai_api_key=endpoint["api_key"],
-            openai_api_version=AZURE_API_VERSION,
-            streaming=streaming,
-            callbacks=callbacks,
-            temperature=temperature if config["supports_temp"] else None,
-            stop=stop_sequences if config["supports_stop"] else None,
-            **kwargs
-        )
+        azure_deployment = os.environ.get("AZURE_DEPLOYMENT_NAME", model)
 
-    if use_azure:
-        raise ValueError("Set AZURE_API_KEY and AZURE_API_ENDPOINT for this Azure deployment.")
+        # Stop sequences prevent multiple action blocks and observation hallucination
+        stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
 
+        # GPT-5 models only support temperature=1 (default) and don't support max_tokens or stop
+        if any(x in model.lower() for x in NO_STOP_MODELS) or any(x in azure_deployment.lower() for x in NO_STOP_MODELS):
+            return AzureChatOpenAI(
+                api_key=azure_api_key,
+                azure_endpoint=azure_endpoint,
+                deployment_name=azure_deployment,
+                api_version="2024-12-01-preview",
+                streaming=streaming,
+                callbacks=callbacks,
+                temperature=1,  # GPT-5 only supports default value
+                max_tokens=None,  # GPT-5 doesn't support this parameter
+                # Note: GPT-5 doesn't support 'stop' parameter
+                **kwargs
+            )
+        else:
+            return AzureChatOpenAI(
+                api_key=azure_api_key,
+                azure_endpoint=azure_endpoint,
+                deployment_name=azure_deployment,
+                api_version="2024-10-21",
+                streaming=streaming,
+                callbacks=callbacks,
+                temperature=temperature,
+                stop=stop_sequences,
+                **kwargs
+            )
+
+    # OpenAI vs Azure routing for GPT/O-series models
     if model.startswith(("gpt-", "o3", "o4")):
-        from langchain_openai import ChatOpenAI
+        # Default to Azure for models in AZURE_MODELS, otherwise direct OpenAI
+        if use_azure is None:
+            use_azure = model in AZURE_MODELS
 
-        if model.startswith(NO_STOP_MODELS):
-            temperature = stop_sequences = None
-        elif model.startswith(("o3", "o4")):
-            temperature = None
-        return ChatOpenAI(
-            model=model,
-            streaming=streaming,
-            callbacks=callbacks,
-            temperature=temperature,
-            stop=stop_sequences or None,
-            **kwargs
-        )
+        # Stop sequences prevent multiple action blocks and observation hallucination
+        stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
+
+        if use_azure and model in AZURE_MODELS:
+            # Azure OpenAI
+            from langchain_openai import AzureChatOpenAI
+
+            config = AZURE_MODELS[model]
+            region = config["region"]
+            endpoint = AZURE_ENDPOINTS[region]
+
+            model_kwargs = {
+                "azure_deployment": model,
+                "azure_endpoint": endpoint["url"],
+                "openai_api_key": endpoint["api_key"],
+                "openai_api_version": AZURE_API_VERSION,
+                "streaming": streaming,
+                "callbacks": callbacks,
+                **kwargs
+            }
+
+            if config.get("supports_stop", True):
+                model_kwargs["stop"] = stop_sequences
+
+            if config["supports_temp"]:
+                model_kwargs["temperature"] = temperature
+
+            return AzureChatOpenAI(**model_kwargs)
+        else:
+            # Direct OpenAI
+            from langchain_openai import ChatOpenAI
+
+            model_kwargs = {
+                "model": model,
+                "streaming": streaming,
+                "callbacks": callbacks,
+                **kwargs
+            }
+
+            # Some models don't support 'stop' parameter
+            if not any(x in model.lower() for x in NO_STOP_MODELS):
+                model_kwargs["stop"] = stop_sequences
+
+            # O-series reasoning models don't support temperature
+            if not model.startswith(("o3", "o4")):
+                model_kwargs["temperature"] = temperature
+
+            return ChatOpenAI(**model_kwargs)
+
+    # Unknown model
+    openai_azure_models = list(AZURE_MODELS.keys())
+    claude_models = ["claude-sonnet-4-5-20250929", "claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"]
+    gemini_models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-3-pro-preview", "gemini-3-flash-preview"]
+    bedrock_models = [
+        "us.anthropic.claude-sonnet-4-20250514-v1:0",
+        "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us.anthropic.claude-opus-4-5-20251101-v1:0",
+    ]
+
+    supported_models = openai_azure_models + claude_models + gemini_models + bedrock_models
 
     raise ValueError(
-        f"Unknown model '{model}'. Try {DEFAULT_OPENAI_MODEL}, {DEFAULT_CLAUDE_MODEL}, "
-        f"{DEFAULT_GEMINI_MODEL}, or {DEFAULT_BEDROCK_MODEL}. "
-        "For Ollama, vLLM, or a proxy, set CUSTOM_MODEL_BASE_URL."
+        f"Model '{model}' not supported. Set CUSTOM_MODEL_BASE_URL for a local model. "
+        f"Supported models: {', '.join(sorted(supported_models))}"
     )
 
 

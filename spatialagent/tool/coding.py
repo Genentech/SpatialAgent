@@ -6,9 +6,6 @@ Simple tools that execute code/commands. Paths are configured globally.
 
 import sys
 import io
-import importlib
-import json
-from pathlib import Path
 import traceback
 import subprocess
 import os
@@ -83,20 +80,27 @@ class _StatefulPythonREPL:
         if self._libraries_imported:
             return
 
-        # The database tutorials can run without the spatial analysis stack.
-        self.namespace.update(save_path=self.save_path, data_path=self.data_path,
-                              Path=Path, os=os, json=json)
-        for module, alias in (
-            ("numpy", "np"), ("pandas", "pd"), ("scanpy", "sc"), ("squidpy", "sq"),
-            ("matplotlib", "matplotlib"), ("matplotlib.pyplot", "plt"), ("seaborn", "sns"),
-        ):
-            try:
-                library = importlib.import_module(module)
-                if module == "matplotlib":
-                    library.use("Agg")
-                self.namespace[alias] = library
-            except Exception as e:
-                print(f"Warning: Could not pre-import {module}: {e}")
+        common_imports = f"""
+import numpy as np
+import pandas as pd
+import scanpy as sc
+import squidpy as sq
+import matplotlib.pyplot as plt
+import seaborn as sns
+from pathlib import Path
+import os
+import json
+
+import matplotlib
+matplotlib.use('Agg')
+
+save_path = r'{self.save_path}'
+data_path = r'{self.data_path}'
+"""
+        try:
+            exec(common_imports, self.namespace)
+        except Exception as e:
+            print(f"Warning: Could not pre-import libraries: {e}")
 
         # Inject tools into namespace (always, even if library imports fail)
         for tool_name, tool_func in _injected_tools.items():
