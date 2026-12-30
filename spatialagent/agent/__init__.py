@@ -26,13 +26,12 @@ _agent_config = {
 
 def set_agent_model(model_name: str, llm=None):
     """Set the model name for subagents to use."""
-    _agent_config["model"] = model_name
+    _agent_config["model"] = None if model_name == "unknown" else model_name
     _agent_config["llm"] = llm
 
 def get_agent_model() -> str:
     """Get the model name set by the main agent."""
-    model = _agent_config["model"]
-    return model if model and model != "unknown" else default_chat_model()
+    return _agent_config["model"] or default_chat_model()
 
 def get_agent_llm():
     """Get the LLM instance set by the main agent."""
