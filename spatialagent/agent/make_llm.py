@@ -3,17 +3,8 @@ Simplified LLM Factory for Azure OpenAI, OpenAI, Anthropic Claude, Google Gemini
 """
 
 import os
-from pathlib import Path
-from urllib.parse import urlsplit
-
-from dotenv import load_dotenv
 from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.callbacks.streaming_stdout import StreamingStdOutCallbackHandler
-
-from langchain_core.messages.utils import count_tokens_approximately
-
-# Resolve the project file even when a notebook uses another working directory.
-load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 # Default recommended models (2025)
 DEFAULT_OPENAI_MODEL = "gpt-5"
@@ -102,6 +93,7 @@ AZURE_API_VERSION = "2025-04-01-preview"
 # NOTE: We ensure good support for the models listed here. Other models (e.g., o-mini, gemini-flash)
 # are not guaranteed to be fully supported by the current implementation.
 COST_RATES = {
+    "local": {"input": 0.0, "output": 0.0},
     # OpenAI/Azure (2025+) - same models available via both endpoints
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-5": {"input": 1.25, "output": 10.00},
@@ -132,10 +124,9 @@ COST_RATES = {
 class CostCallback(BaseCallbackHandler):
     """Silent cost tracker - prints summary at the end."""
 
-    def __init__(self, model: str, *, custom_endpoint: bool = False):
+    def __init__(self, model: str):
         self.model = model
-        # A local server can use any alias, including a hosted model's name.
-        self.rates = None if custom_endpoint else COST_RATES.get(model, {"input": 2.0, "output": 2.0})
+        self.rates = COST_RATES.get(model, {"input": 2.0, "output": 2.0})
         self.total_cost = 0.0
         self.total_tokens = {"input": 0, "output": 0}
         self.num_calls = 0
@@ -145,13 +136,13 @@ class CostCallback(BaseCallbackHandler):
         # Extract token usage from response (try multiple locations)
         # Note: getattr returns None if attribute exists but is None, so we use `or {}`
         llm_output = getattr(response, "llm_output", None) or {}
-        usage = llm_output.get("token_usage") or {}
+        usage = llm_output.get("token_usage", {})
 
         # Also try generations[0].message.usage_metadata (for newer LangChain versions)
         if not usage and hasattr(response, "generations") and response.generations:
             gen = response.generations[0][0]
             if hasattr(gen, "message") and hasattr(gen.message, "usage_metadata"):
-                metadata = gen.message.usage_metadata or {}
+                metadata = gen.message.usage_metadata
                 usage = {
                     "input_tokens": metadata.get("input_tokens", 0),
                     "output_tokens": metadata.get("output_tokens", 0),
@@ -166,8 +157,6 @@ class CostCallback(BaseCallbackHandler):
         self.num_calls += 1
 
         # Calculate cost (rates are per 1M tokens)
-        if self.rates is None:
-            return
         cost = (
             input_tokens * self.rates["input"] / 1_000_000 +
             output_tokens * self.rates["output"] / 1_000_000
@@ -182,169 +171,63 @@ class CostCallback(BaseCallbackHandler):
             print(f"Input tokens:   {self.total_tokens['input']:,}")
             print(f"Output tokens:  {self.total_tokens['output']:,}")
             print(f"Total tokens:   {sum(self.total_tokens.values()):,}")
-            if self.rates is not None:
-                print(f"Estimated cost: ${self.total_cost:.4f}\n")
-
-
-def custom_model_only() -> bool:
-    """Disallow automatic hosted chat, embedding and web-search providers."""
-    return os.getenv("CUSTOM_MODEL_ONLY", "").strip().lower() in {"1", "true", "yes"}
-
-
-def assistant_text(message) -> str:
-    """Read visible LangChain text, ignoring separate and inline reasoning."""
-    text = str(getattr(message, "text", message))
-    if not os.getenv("CUSTOM_MODEL_BASE_URL"):
-        return text
-    if getattr(message, "response_metadata", {}).get("finish_reason") == "length":
-        raise ValueError("Model output was truncated. Request a shorter answer or raise CUSTOM_MODEL_MAX_TOKENS.")
-    # Some OpenAI-compatible servers put reasoning in content instead of a
-    # separate field. Never interpret an action embedded in that prefix.
-    while text.lstrip().startswith("<think>"):
-        text = text.partition("</think>")[2].lstrip()
-    return text
-
-
-class _ContextLimit(BaseCallbackHandler):
-    """Reject oversized histories before sending them to a truncating backend."""
-
-    raise_error = True
-
-    def __init__(self, window: int, output: int):
-        if not 0 < output < window:
-            raise ValueError("Set CUSTOM_MODEL_MAX_TOKENS below CUSTOM_MODEL_CONTEXT_WINDOW.")
-        self.budget = window - output
-
-    @staticmethod
-    def estimate(messages):
-        return count_tokens_approximately(messages, chars_per_token=3, extra_tokens_per_message=6)
-
-    def compact_actions(self, messages):
-        """Shorten oversized planner inputs without changing the saved transcript."""
-        from langchain_core.messages import AIMessage
-
-        if self.estimate(messages) <= self.budget:
-            return messages
-        messages = list(messages)
-        # Drop oldest completed steps first. Never split an action from its
-        # result, remove a user request or discard the latest observation.
-        i = 0
-        while i + 2 < len(messages):
-            action, result = messages[i:i + 2]
-            if (isinstance(action, AIMessage) and isinstance(result, AIMessage)
-                    and isinstance(action.content, str) and "<act>" in action.content
-                    and isinstance(result.content, str) and result.content.startswith("<observation>")):
-                del messages[i:i + 2]
-                if self.estimate(messages) <= self.budget:
-                    return messages
-            else:
-                i += 1
-        for i, (action, result) in enumerate(zip(messages, messages[1:])):
-            if not (isinstance(action, AIMessage) and isinstance(result, AIMessage)
-                    and isinstance(action.content, str) and isinstance(result.content, str)
-                    and result.content.startswith("<observation>")):
-                continue
-            before, _, code = action.content.partition("<act>")
-            body, end, after = code.partition("</act>")
-            if end and len(body) > 128:
-                content = before + "[Executed code omitted for context length.]" + after
-                messages[i] = action.model_copy(update={"content": content})
-                if self.estimate(messages) <= self.budget:
-                    break
-        return messages
-
-    def on_chat_model_start(self, serialized, messages, **kwargs):
-        for batch in messages:
-            estimate = self.estimate(batch)
-            if estimate > self.budget:
-                raise ValueError(
-                    f"Estimated {estimate} input tokens exceed the {self.budget}-token budget. "
-                    "Start a new thread, shorten the input or retrieve fewer tools."
-                )
-
-
-def default_chat_model() -> str:
-    """Default for the main agent and tools used without a parent agent."""
-    if os.getenv("CUSTOM_MODEL_BASE_URL", "").strip():
-        model = os.getenv("CUSTOM_MODEL_NAME", "").strip()
-        if not model:
-            raise ValueError("Pass the served model to make_llm(model) or set CUSTOM_MODEL_NAME.")
-        return model
-    if custom_model_only():
-        raise ValueError("CUSTOM_MODEL_ONLY requires CUSTOM_MODEL_BASE_URL.")
-    return DEFAULT_CLAUDE_MODEL
-
-
-def _custom_chat_url(url: str) -> str:
-    """Accept a server root or an explicit OpenAI-compatible API base path."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
-        raise ValueError("CUSTOM_MODEL_BASE_URL must be an HTTP(S) API base, e.g. http://localhost:11434/v1")
-    return url.rstrip("/") if parts.path.strip("/") else url.rstrip("/") + "/v1"
+            print(f"Total cost:     ${self.total_cost:.4f}\n")
 
 
 def make_llm(
-    model: str | None = None,
+    model: str,
     temperature: float = 0.5,
     streaming: bool = False,
     track_cost: bool = True,
-    use_azure: bool | None = None,
+    use_azure: bool = None,
     **kwargs
 ):
-    """Build a LangChain chat client.
-
-    CUSTOM_MODEL_BASE_URL takes precedence over provider detection. Pass the
-    exact served model ID or set CUSTOM_MODEL_NAME for no-argument calls.
-    CUSTOM_MODEL_API_KEY is optional. Otherwise the default is Claude Sonnet.
-
-    Pass stop_sequences=[] to disable the agent's closing-tag stops. Other
-    keyword arguments are forwarded to the provider's LangChain client.
     """
-    if model is None:
-        model = default_chat_model()
-    custom_url = os.getenv("CUSTOM_MODEL_BASE_URL", "").strip()
-    if custom_model_only():
-        if not custom_url:
-            raise ValueError("CUSTOM_MODEL_ONLY requires CUSTOM_MODEL_BASE_URL.")
-        if model.lower().endswith((":cloud", "-cloud")):
-            raise ValueError("CUSTOM_MODEL_ONLY requires a local model.")
+    Create LLM instance. Supports OpenAI, Azure OpenAI, Anthropic, Bedrock, and Google Gemini.
+
+    CUSTOM_MODEL_BASE_URL routes chat to an OpenAI-compatible server.
+    CUSTOM_MODEL_NAME overrides the model argument only for this endpoint.
+
+    Hosted configuration priority:
+        1. AZURE_API_KEY + AZURE_API_ENDPOINT set → Azure OpenAI
+        2. Model name detection (gemini-*, claude-*, gpt-*, etc.)
+
+    Environment Variables:
+        AZURE_API_KEY: Azure OpenAI API key
+        AZURE_API_ENDPOINT: Azure OpenAI endpoint URL
+        AZURE_DEPLOYMENT_NAME: Azure deployment name (defaults to model name)
+
+    Args:
+        model: Model name (e.g., "gpt-4o", "claude-sonnet-4-5-20250929", "gemini-2.5-pro")
+        temperature: Sampling temperature (0-1). Ignored for reasoning models.
+        streaming: Enable streaming responses
+        track_cost: Enable cost tracking (default: True)
+        **kwargs: Additional provider-specific parameters
+
+    Returns:
+        LangChain chat model instance
+    """
+    custom_base_url = os.environ.get("CUSTOM_MODEL_BASE_URL")
+
+    # Setup callbacks
     callbacks = []
     if streaming:
         callbacks.append(StreamingStdOutCallbackHandler())
     if track_cost:
-        callbacks.append(CostCallback(model, custom_endpoint=bool(custom_url)))
+        callbacks.append(CostCallback("local" if custom_base_url else model))
 
-    # A served alias may itself look like a hosted model. Never infer a cloud
-    # provider, key, or Responses API route from that alias.
-    if custom_url:
+    # Ollama and vLLM expose OpenAI-compatible Chat Completions.
+    if custom_base_url:
         from langchain_openai import ChatOpenAI
 
-        stop_sequences = kwargs.pop("stop_sequences", kwargs.pop("stop", DEFAULT_STOP_SEQUENCES))
-        kwargs.setdefault("use_responses_api", False)
-        if timeout := os.getenv("CUSTOM_MODEL_TIMEOUT"):
-            kwargs.setdefault("timeout", float(timeout))
-        if effort := os.getenv("CUSTOM_MODEL_REASONING_EFFORT"):
-            kwargs.setdefault("reasoning_effort", effort)
-        if limit := os.getenv("CUSTOM_MODEL_MAX_TOKENS"):
-            # Report subagents can otherwise reserve the entire context for output.
-            key = "max_completion_tokens" if "max_completion_tokens" in kwargs else "max_tokens"
-            kwargs[key] = min(int(limit), kwargs.get(key) or int(limit))
-        if window := os.getenv("CUSTOM_MODEL_CONTEXT_WINDOW"):
-            output = kwargs.get("max_completion_tokens") or kwargs.get("max_tokens") or 0
-            callbacks.append(_ContextLimit(int(window), output))
-        # Explicit streaming=False also disables .stream() on newer LangChain.
-        # The default leaves .invoke() non-streaming and .stream() available.
-        if streaming:
-            kwargs["streaming"] = True
-            if track_cost:
-                kwargs.setdefault("stream_usage", True)
+        kwargs.setdefault("stop", kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES) or None)
         return ChatOpenAI(
-            model=model,
-            base_url=_custom_chat_url(custom_url),
-            api_key=os.getenv("CUSTOM_MODEL_API_KEY", "").strip() or "EMPTY",
+            model=os.environ.get("CUSTOM_MODEL_NAME") or model,
+            base_url=custom_base_url,
+            api_key=os.environ.get("CUSTOM_MODEL_API_KEY") or "EMPTY",
             callbacks=callbacks,
             temperature=temperature,
-            stop=stop_sequences or None,
+            streaming=streaming,
             **kwargs
         )
 
@@ -540,7 +423,7 @@ def make_llm(
     supported_models = openai_azure_models + claude_models + gemini_models + bedrock_models
 
     raise ValueError(
-        f"Model '{model}' not supported. Set CUSTOM_MODEL_BASE_URL for a local model. "
+        f"Model '{model}' not supported. "
         f"Supported models: {', '.join(sorted(supported_models))}"
     )
 
@@ -596,7 +479,7 @@ class LocalEmbeddings:
 
         try:
             from sentence_transformers import SentenceTransformer
-            self.model = SentenceTransformer(model_path, local_files_only=custom_model_only())
+            self.model = SentenceTransformer(model_path)
             self.model_name = model_path
         except ImportError:
             raise ImportError(
@@ -667,7 +550,7 @@ def make_llm_emb(
     Args:
         model: Azure/OpenAI embedding model name (default: text-embedding-3-small)
         region: Azure region - "eus2" (East US 2) or "sc" (Sweden Central)
-        use_local: Force local embeddings (None follows USE_LOCAL_EMBEDDINGS, default false)
+        use_local: Force local embeddings (default: None = uses local unless env var says otherwise)
         local_model: Local model to use if use_local=True (default: qwen3-0.6b)
         input_type: For Cohere models - "search_document" for docs, "search_query" for queries.
                     If None, not passed (for OpenAI models that don't need it).
@@ -715,9 +598,6 @@ def make_llm_emb(
             chunk_size=chunk_size,
             model_kwargs={"extra_body": extra_body} if extra_body else {},
         )
-
-    if custom_model_only():
-        raise ValueError("CUSTOM_MODEL_ONLY requires cached local embeddings or CUSTOM_EMBED_BASE_URL.")
 
     # Check for Azure configuration via environment variables
     azure_api_key = os.environ.get("AZURE_API_KEY", "")

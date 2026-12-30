@@ -8,7 +8,6 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 from langgraph.graph import StateGraph, END, START
 from langgraph.checkpoint.memory import MemorySaver
 
-from .make_llm import _ContextLimit, assistant_text, custom_model_only, make_llm
 from .make_prompt import AgentPrompts
 from .tool_system import ToolRegistry, EmbedToolRetriever, ToolExecutor, LLMToolSelector
 from .skills import SkillManager
@@ -44,7 +43,7 @@ class SpatialAgent:
         Initialize SpatialAgent with dynamic tool loading.
 
         Args:
-            llm: Language model instance. If None, uses the configured chat model.
+            llm: Language model instance. If None, defaults to Claude Sonnet 4.5.
             tools: List of tool instances (LangChain tools). If None, auto-loads all tools.
             data_path: Path to reference data directory (default: "./data").
             save_path: Directory where all results should be saved (default: "./experiments").
@@ -63,8 +62,11 @@ class SpatialAgent:
                 If None, uses the agent's model. Set to a specific model like "gemini-3-flash-preview"
                 to always use that model for web search regardless of the agent's LLM.
         """
+        # Default to Claude Sonnet 4.5 if no LLM provided
         if llm is None:
-            llm = make_llm()
+            from .make_llm import make_llm, DEFAULT_CLAUDE_MODEL
+            print(f"No LLM provided, using default: {DEFAULT_CLAUDE_MODEL}", flush=True)
+            llm = make_llm(DEFAULT_CLAUDE_MODEL)
         self.llm = llm
         self.tool_retrieval = tool_retrieval
         self.min_tools = min_tools
@@ -116,8 +118,6 @@ class SpatialAgent:
             print("Auto-loading tools from tool modules...", flush=True)
             from .utils import load_all_tools
             tools = load_all_tools(save_path=save_path, data_path=data_path)
-            if custom_model_only():
-                tools = [tool for tool in tools if tool.name != "web_search"]
             print(f"Loaded {len(tools)} tools", flush=True)
 
         # Register all tools
@@ -233,16 +233,14 @@ class SpatialAgent:
             self.skill_manager = None
         self._selected_skill = None  # Cache selected skill for current query
 
-        # Reuse the client's configured token budget for planner requests.
-        self._context_limit = None
+        # Extract cost callback for summary printing
         self.cost_callback = None
         if hasattr(llm, 'callbacks'):
             from .make_llm import CostCallback
-            for cb in llm.callbacks or []:
+            for cb in llm.callbacks:
                 if isinstance(cb, CostCallback):
                     self.cost_callback = cb
-                elif isinstance(cb, _ContextLimit):
-                    self._context_limit = cb
+                    break
 
         # Build system prompt (without specific tool details)
         self.system_prompt = self._build_system_prompt()
@@ -408,45 +406,34 @@ The system will retrieve relevant tools based on your task.
                     if skill_context:
                         context_parts.append(skill_context)
                     context_msg = "[System Context]\n" + "\n\n".join(context_parts)
-                    context = HumanMessage(content=context_msg)
-                    if os.getenv("CUSTOM_MODEL_BASE_URL"):
-                        state["messages"].insert(-1, context)
-                    else:
-                        state["messages"].append(context)
+                    state["messages"].append(HumanMessage(content=context_msg))
                     self._context_injected = True
                     # Update count to include the context message we just added
                     # This prevents re-retrieval on subsequent _plan_node calls
                     self._last_human_msg_count = sum(1 for m in state["messages"] if isinstance(m, HumanMessage))
 
-        # Keep the stored transcript intact, but present tool output as input
-        # to chat templates that treat a trailing assistant turn as a prefill.
-        local_chat = bool(os.getenv("CUSTOM_MODEL_BASE_URL", "").strip())
-        messages = [SystemMessage(content=self.system_prompt), *state["messages"]]
+        # Build messages with system prompt (tool/skill context is in HumanMessage, only added once)
+        messages = [SystemMessage(content=self.system_prompt)] + state["messages"]
+
+        # Local chat templates may treat a trailing assistant observation as a prefill.
+        local_chat = os.environ.get("CUSTOM_MODEL_BASE_URL")
         if local_chat:
-            if self._context_limit:
-                messages = self._context_limit.compact_actions(messages)
-            for i, message in enumerate(messages):
-                if (isinstance(message, AIMessage) and isinstance(message.content, str)
-                        and message.content.startswith("<observation>")):
-                    messages[i] = HumanMessage(content=message.content)
+            messages = [
+                HumanMessage(content=m.content)
+                if isinstance(m, AIMessage) and str(m.content).startswith("<observation>") else m
+                for m in messages
+            ]
 
         # Invoke LLM with error handling
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
-            # Only parse visible text. Reasoning blocks may also contain tags.
-            msg = assistant_text(response)
-            if local_chat and not msg.strip():
-                # Retry once without executing anything or switching providers.
-                hint = HumanMessage(content=(
-                    "Return one visible <act> block to run code or one <conclude> "
-                    "block with your final answer. Use the latest observation if available."
-                ))
-                response = self.llm.invoke([*messages, hint])
-                msg = assistant_text(response)
-                if not msg.strip():
-                    reason = response.response_metadata.get("finish_reason", "unknown")
-                    raise ValueError(f"Empty custom model response after retry (finish_reason={reason}).")
+            msg = str(response.content)
+            if local_chat:
+                if response.response_metadata.get("finish_reason") == "length":
+                    raise ValueError("Local model output was truncated.")
+                if msg.lstrip().startswith("<think>"):
+                    msg = msg.partition("</think>")[2].strip()
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
@@ -983,6 +970,7 @@ The system will retrieve relevant tools based on your task.
         # Run the graph with streaming
         try:
             final_state = None
+            conclude_reached = False  # Track if conclude has been printed
 
             # Use stream_mode="values" to get full state updates
             logging.debug("Starting graph stream...")
@@ -993,15 +981,21 @@ The system will retrieve relevant tools based on your task.
                 next_step = state_update.get("next_step")
                 logging.debug(f"Stream step {step_count}: {len(messages)} messages, next_step={next_step}")
 
-                for message in messages[prev_message_count:]:
-                    self._print_message(message)
+                # Print any new messages (but stop after conclude)
+                for i in range(prev_message_count, len(messages)):
+                    if not conclude_reached:
+                        self._print_message(messages[i])
+                        # Check if this message contains conclude
+                        msg_content = messages[i].content if hasattr(messages[i], 'content') else ""
+                        if isinstance(msg_content, str) and "<conclude>" in msg_content:
+                            conclude_reached = True
 
                 prev_message_count = len(messages)
                 final_state = state_update
 
-                # Only the planner decides to end. User instructions and tool
-                # observations may themselves contain a literal conclusion tag.
-                if next_step == "end":
+                # Break the loop if we've reached the end state
+                if next_step == "end" or conclude_reached:
+                    logging.debug(f"Breaking stream loop: next_step={next_step}, conclude_reached={conclude_reached}")
                     break
 
             logging.debug(f"Stream loop ended after {step_count} steps")

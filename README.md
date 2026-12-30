@@ -34,7 +34,7 @@ See `main.ipynb` for a quick overview.
 ```python
 from spatialagent.agent import SpatialAgent, make_llm
 
-llm = make_llm()
+llm = make_llm("claude-sonnet-4-5-20250929")
 agent = SpatialAgent(llm=llm, save_path="./experiments/demo/")
 
 result = agent.run(
@@ -45,27 +45,16 @@ result = agent.run(
 
 ### Ollama and vLLM
 
-Set these in the shell or a Git-ignored `.env` in the project root.
-Use the exact model ID returned by the server's `/v1/models` endpoint.
+Export the OpenAI-compatible endpoint and served model ID before running the notebook.
 
 ```bash
-export CUSTOM_MODEL_BASE_URL=http://127.0.0.1:11434/v1  # vLLM typically uses port 8000
-export CUSTOM_MODEL_NAME=your-served-model
-export CUSTOM_MODEL_ONLY=true
+export CUSTOM_MODEL_BASE_URL=http://127.0.0.1:11434/v1  # Use port 8000 for vLLM
+export CUSTOM_MODEL_NAME=qwen3.6:35b  # Use the exact ID from /v1/models
 ```
 
-Set `CUSTOM_MODEL_API_KEY` if required. Use `make_llm()` or `SpatialAgent()` to
-load this configuration. An explicit model name overrides the served ID.
-`CUSTOM_MODEL_ONLY` blocks hosted chat fallback, hosted web search and
-automatic Azure embeddings. Literature and dataset tools can still use the network.
-For local retrieval set `USE_LOCAL_EMBEDDINGS=true` and `LOCAL_EMBEDDING_MODEL`
-to a cached sentence-transformers model.
-
-Optional settings include `CUSTOM_MODEL_TIMEOUT` (seconds),
-`CUSTOM_MODEL_REASONING_EFFORT`, `CUSTOM_MODEL_CONTEXT_WINDOW` and
-`CUSTOM_MODEL_MAX_TOKENS`. The context window must match the server.
-The agent reserves the output budget and shortens oversized planner history
-without changing the stored transcript. Oversized prompts can still fail.
+Set `CUSTOM_MODEL_API_KEY` if required. When the URL is set, `CUSTOM_MODEL_NAME`
+overrides the chat model passed to `make_llm()`. Local chat has zero API cost.
+Embeddings and web search are configured separately.
 
 ### Project Structure
 

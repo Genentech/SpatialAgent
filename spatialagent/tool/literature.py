@@ -686,11 +686,6 @@ def web_search(
     """
     import os
 
-    from ..agent.make_llm import custom_model_only
-    if custom_model_only():
-        return {"provider": None, "model": model, "response": None, "citations": [],
-                "error": "Hosted web search is disabled by CUSTOM_MODEL_ONLY."}
-
     # Detect provider from model name
     provider = None
     if model:
