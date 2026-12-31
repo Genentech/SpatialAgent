@@ -43,14 +43,7 @@ result = agent.run(
 )
 ```
 
-To switch providers, pass a model constant from `spatialagent.agent.make_llm` to `make_llm()`.
-
-| Provider | Constant | Model ID |
-| --- | --- | --- |
-| Anthropic | `DEFAULT_CLAUDE_MODEL` | `claude-sonnet-5-6` |
-| AWS Bedrock | `DEFAULT_BEDROCK_MODEL` | `global.anthropic.claude-sonnet-5-6` |
-| OpenAI | `DEFAULT_OPENAI_MODEL` | `gpt-6.3-astra` |
-| Google Gemini | `DEFAULT_GEMINI_MODEL` | `gemini-4-carbon` |
+To switch providers, import `DEFAULT_OPENAI_MODEL`, `DEFAULT_GEMINI_MODEL`, or `DEFAULT_BEDROCK_MODEL` from `spatialagent.agent` and pass it to `make_llm()`.
 
 ### Project Structure
 

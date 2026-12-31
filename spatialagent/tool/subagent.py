@@ -14,6 +14,8 @@ from os.path import exists
 from langchain_core.tools import tool
 from pydantic import Field
 
+from ..agent.make_llm import DEFAULT_CLAUDE_MODEL
+
 # Module-level config (set via configure_subagent_tools)
 _config = {
     "save_path": "./experiments",
@@ -24,7 +26,7 @@ def configure_subagent_tools(save_path: str = "./experiments"):
     _config["save_path"] = save_path
 
 # Default model for subagent LLM calls (fallback if agent model not set)
-DEFAULT_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL
 
 
 def _get_subagent_model() -> str:

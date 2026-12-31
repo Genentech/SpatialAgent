@@ -155,9 +155,9 @@
 ### Through Agent (Recommended)
 
 ```python
-from spatialagent.agent import SpatialAgent, make_llm
+from spatialagent.agent import DEFAULT_CLAUDE_MODEL, SpatialAgent, make_llm
 
-llm = make_llm("claude-sonnet-4-5-20250929")
+llm = make_llm(DEFAULT_CLAUDE_MODEL)
 agent = SpatialAgent(llm=llm, save_path="./experiments/")
 
 # Agent auto-selects tools based on the task
@@ -166,22 +166,22 @@ result = agent.run("Annotate cell types in my spatial data at './data/spatial.h5
 
 ### Web Search Configuration
 
-The `web_search` tool supports multiple providers (Anthropic, OpenAI, Google). By default, it uses `gemini-3-flash-preview` for fast and cost-effective searches regardless of the agent's LLM.
+The `web_search` tool supports multiple providers (Anthropic, OpenAI, Google). By default, it uses `DEFAULT_WEB_SEARCH_MODEL` regardless of the agent's LLM.
 
 ```python
-# Default: uses gemini-3-flash-preview for web search (fast & cheap)
+# Use the default web search model
 agent = SpatialAgent(llm=llm)
 
 # Use agent's model for web search (same provider as agent)
 agent = SpatialAgent(llm=llm, web_search_model=None)
 
 # Force a specific model for web search
-agent = SpatialAgent(llm=llm, web_search_model="claude-sonnet-4-5-20250929")
+agent = SpatialAgent(llm=llm, web_search_model=DEFAULT_CLAUDE_MODEL)
 ```
 
 | `web_search_model` | Web search uses |
 |--------------------|-----------------|
-| `"gemini-3-flash-preview"` (default) | Google Gemini 3 Flash |
+| `DEFAULT_WEB_SEARCH_MODEL` (default) | Google Gemini |
 | `None` | Agent's model/provider |
 | `"claude-*"` | Anthropic |
 | `"gpt-*"` | OpenAI |

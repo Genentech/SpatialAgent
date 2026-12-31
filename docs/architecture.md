@@ -34,8 +34,10 @@ Core tools (`execute_python`, `execute_bash`, `inspect_tool_code`, `query_pubmed
 ### Configuration
 
 ```python
+from spatialagent.agent import DEFAULT_CLAUDE_MODEL, SpatialAgent, make_llm
+
 agent = SpatialAgent(
-    llm=make_llm("claude-sonnet-4-5-20250929"),
+    llm=make_llm(DEFAULT_CLAUDE_MODEL),
     tool_selection_method="llm",      # "llm", "embedding", or "all"
     tool_selection_model=None,        # None = use main agent's model
 )

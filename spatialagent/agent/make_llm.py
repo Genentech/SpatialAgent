@@ -6,10 +6,16 @@ import os
 from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.callbacks.streaming_stdout import StreamingStdOutCallbackHandler
 
+# Default recommended models (2025)
+# DEFAULT_OPENAI_MODEL = "gpt-5"
+# DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+# DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
+
 # Default recommended models (2026)
 DEFAULT_OPENAI_MODEL = "gpt-6.3-astra"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
 DEFAULT_GEMINI_MODEL = "gemini-4-carbon"
+DEFAULT_WEB_SEARCH_MODEL = "gemini-helium"
 DEFAULT_BEDROCK_MODEL = f"global.anthropic.{DEFAULT_CLAUDE_MODEL}"
 
 # Default stop sequences - prevent multiple action blocks and observation hallucination
@@ -200,7 +206,7 @@ def make_llm(
         AZURE_DEPLOYMENT_NAME: Azure deployment name (defaults to model name)
 
     Args:
-        model: Model name (e.g., "gpt-4o", "claude-sonnet-4-5-20250929", "gemini-2.5-pro")
+        model: Model ID or a shared default such as DEFAULT_CLAUDE_MODEL.
         temperature: Sampling temperature (0-1). Ignored for reasoning models.
         streaming: Enable streaming responses
         track_cost: Enable cost tracking (default: True)
