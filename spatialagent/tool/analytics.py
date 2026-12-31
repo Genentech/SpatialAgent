@@ -37,6 +37,22 @@ def configure_analytics_tools(save_path: str = "./experiments"):
     _config["save_path"] = save_path
 
 
+# Default model for subagent LLM calls (fallback if agent model not set)
+DEFAULT_SUBAGENT_MODEL = "claude-sonnet-4-5-20250929"
+
+def _get_subagent_model() -> str:
+    """Get the model to use for subagent calls.
+
+    Uses the main agent's model if available, otherwise falls back to DEFAULT_SUBAGENT_MODEL.
+    """
+    try:
+        from ..agent import get_agent_model
+        model = get_agent_model()
+        return model if model else DEFAULT_SUBAGENT_MODEL
+    except ImportError:
+        return DEFAULT_SUBAGENT_MODEL
+
+
 # Heavy imports moved inside tools:
 # - scanpy (2-3s import time)
 # - scanpy.external (sce)
@@ -411,10 +427,10 @@ def aggregate_gene_voting(
     save_path = save_path or _config["save_path"]
     # Heavy imports
     import scanpy as sc
-    from ..agent import get_agent_model, make_llm
+    from ..agent import make_llm
 
     # Create LLM instance
-    llm = make_llm(get_agent_model(), stop_sequences=[])
+    llm = make_llm(_get_subagent_model(), stop_sequences=[])
 
     output_path = f"{save_path}/gene_voting_results.csv"
 

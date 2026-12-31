@@ -12,16 +12,16 @@ Key features:
 - **Plan-Act-Conclude architecture** with direct code execution
 - **72 specialized tools** for database queries, literature mining, spatial analytics, and genomic analysis
 - **17 skill templates** for guided workflows (annotation, CCI, panel design, spatial mapping, etc.)
-- **Multi-model support** includes Claude, GPT, Gemini, and Claude via Amazon Bedrock.
+- **Multi-model support**: Claude, GPT, and Gemini model families
 
 ### Installation
 
 ```bash
 # Setup environment
-bash setup_env.sh          # Creates 'spatial_agent' environment, python 3.11
+./setup_env.sh              # Creates 'spatial_agent' environment, python 3.11
 conda activate spatial_agent
 
-# Set the keys for the hosted providers you use
+# Set API keys
 export ANTHROPIC_API_KEY=your_key    # For Claude models
 export OPENAI_API_KEY=your_key       # For GPT models
 export GOOGLE_API_KEY=your_key       # For Gemini models (optional)
@@ -32,9 +32,9 @@ export GOOGLE_API_KEY=your_key       # For Gemini models (optional)
 See `main.ipynb` for a quick overview.
 
 ```python
-from spatialagent.agent import SpatialAgent, make_llm
+from spatialagent.agent import DEFAULT_CLAUDE_MODEL, SpatialAgent, make_llm
 
-llm = make_llm()
+llm = make_llm(DEFAULT_CLAUDE_MODEL)
 agent = SpatialAgent(llm=llm, save_path="./experiments/demo/")
 
 result = agent.run(
@@ -43,27 +43,14 @@ result = agent.run(
 )
 ```
 
-### Chat models
+To switch providers, pass a model constant from `spatialagent.agent.make_llm` to `make_llm()`.
 
-Pass an exact ID to `make_llm(model)` or import the corresponding constant from `spatialagent.agent`.
-
-| Provider or role | Default constant | Model ID |
+| Provider | Constant | Model ID |
 | --- | --- | --- |
-| Anthropic and the main agent | `DEFAULT_CLAUDE_MODEL` | `claude-sonnet-5-6` |
-| OpenAI and Azure OpenAI | `DEFAULT_OPENAI_MODEL` | `gpt-6.3-astra` |
+| Anthropic | `DEFAULT_CLAUDE_MODEL` | `claude-sonnet-5-6` |
+| AWS Bedrock | `DEFAULT_BEDROCK_MODEL` | `global.anthropic.claude-sonnet-5-6` |
+| OpenAI | `DEFAULT_OPENAI_MODEL` | `gpt-6.3-astra` |
 | Google Gemini | `DEFAULT_GEMINI_MODEL` | `gemini-4-carbon` |
-| Google web search | `DEFAULT_WEB_SEARCH_MODEL` | `gemini-helium` |
-| AWS Bedrock Converse | `DEFAULT_BEDROCK_MODEL` | `global.anthropic.claude-sonnet-5-6` |
-
-Set the key for the provider you are testing. For example, construct an OpenAI client with the current default using
-
-```python
-from spatialagent.agent import DEFAULT_OPENAI_MODEL, SpatialAgent, make_llm
-
-agent = SpatialAgent(llm=make_llm(DEFAULT_OPENAI_MODEL, use_azure=False))
-```
-
-Azure uses `AZURE_API_ENDPOINT`, `AZURE_API_KEY`, and optionally `AZURE_DEPLOYMENT_NAME` for your deployment. Bedrock requires `langchain-aws`, `boto3`, and AWS credentials. Choose a regional inference profile if your data must stay in a specific geography.
 
 ### Project Structure
 
