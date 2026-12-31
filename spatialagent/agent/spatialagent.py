@@ -328,7 +328,7 @@ The system will retrieve relevant tools based on your task.
             user_query = ""
             for msg in reversed(state["messages"]):
                 if isinstance(msg, HumanMessage):
-                    user_query = msg.content
+                    user_query = msg.text
                     break
 
             if user_query:
@@ -414,7 +414,7 @@ The system will retrieve relevant tools based on your task.
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
-            msg = str(response.content)
+            msg = response.text
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
@@ -456,7 +456,7 @@ The system will retrieve relevant tools based on your task.
             # Check if we already added an error message to avoid infinite loops
             error_count = sum(
                 1 for m in state["messages"]
-                if isinstance(m, AIMessage) and "There are no tags" in m.content
+                if isinstance(m, AIMessage) and "There are no tags" in m.text
             )
 
             if error_count >= 2:
@@ -717,7 +717,7 @@ The system will retrieve relevant tools based on your task.
 
     def _act_node(self, state: AgentState) -> Dict[str, Any]:
         """Act node: runs code from <act> tags using tool-based execution with timeout."""
-        last_message = state["messages"][-1].content
+        last_message = state["messages"][-1].text
         act_match = re.search(r"<act>(.*?)</act>", last_message, re.DOTALL)
 
         if not act_match:
@@ -731,7 +731,7 @@ The system will retrieve relevant tools based on your task.
         user_query = ""
         for msg in reversed(state["messages"]):
             if isinstance(msg, HumanMessage):
-                content = msg.content
+                content = msg.text
                 # Skip system context messages
                 if not content.startswith("[System Context]"):
                     user_query = content
@@ -778,7 +778,7 @@ The system will retrieve relevant tools based on your task.
             observation = f"<observation>\n{result}\n</observation>"
 
         # Log observation for deep research report
-        step_number = len([m for m in state["messages"] if isinstance(m, AIMessage) and "<act>" in str(m.content)])
+        step_number = len([m for m in state["messages"] if isinstance(m, AIMessage) and "<act>" in m.text])
         self._log_observation(
             step_number=step_number,
             code=code,
@@ -808,7 +808,7 @@ The system will retrieve relevant tools based on your task.
         if isinstance(message, HumanMessage):
             return
 
-        msg = message.content
+        msg = message.text
         if not msg or not isinstance(msg, str):
             return
 
@@ -967,8 +967,7 @@ The system will retrieve relevant tools based on your task.
                     if not conclude_reached:
                         self._print_message(messages[i])
                         # Check if this message contains conclude
-                        msg_content = messages[i].content if hasattr(messages[i], 'content') else ""
-                        if isinstance(msg_content, str) and "<conclude>" in msg_content:
+                        if "<conclude>" in messages[i].text:
                             conclude_reached = True
 
                 prev_message_count = len(messages)

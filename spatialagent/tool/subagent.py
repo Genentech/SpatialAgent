@@ -201,7 +201,7 @@ Provide a concise analysis (200-300 words) covering:
             ]
 
             response = llm.invoke(messages)
-            figure_analyses[fig_name] = response.content
+            figure_analyses[fig_name] = response.text
 
         except Exception as e:
             figure_analyses[fig_name] = f"Could not analyze: {str(e)}"
@@ -372,7 +372,7 @@ Write the complete report now. Be specific, cite the actual figures generated, a
     ]
 
     response = llm.invoke(messages)
-    report_content = response.content
+    report_content = response.text
 
     # === Add figure gallery at the end ===
     figure_gallery = "\n\n---\n\n## Appendix: Figure Gallery\n\n"
@@ -580,7 +580,7 @@ Be objective and critical. If conclusions are not supported, say so clearly."""}
             ]
 
             response = llm.invoke(messages)
-            figure_verifications[fig_name] = response.content
+            figure_verifications[fig_name] = response.text
 
         except Exception as e:
             figure_verifications[fig_name] = f"Could not verify: {str(e)}"
@@ -727,7 +727,7 @@ Recommendation: [ACCEPT / REVISE / MAJOR REVISION NEEDED]
     ]
 
     response = llm.invoke(messages)
-    verification_report = response.content
+    verification_report = response.text
 
     # Save verification report
     output_path = f"{save_path}/conclusion_verification.md"

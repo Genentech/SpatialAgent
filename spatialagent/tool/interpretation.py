@@ -175,7 +175,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     annotations = {}
@@ -239,7 +239,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     annotations = {}
@@ -695,7 +695,7 @@ OUTPUT FORMAT (one line per niche, no markdown):
         ]
 
     # Single LLM call for all niches
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response - only accept valid niche IDs
     annotations = {}
@@ -775,7 +775,7 @@ OUTPUT FORMAT (one line per niche, no markdown, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     merged_names = {}
@@ -1043,6 +1043,6 @@ Format: One line for what you observe, then 2-3 key biological findings as bulle
     # Get interpretation
     response = llm.invoke(messages)
 
-    return response.content
+    return response.text
 
 
