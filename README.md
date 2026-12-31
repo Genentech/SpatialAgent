@@ -43,6 +43,23 @@ result = agent.run(
 )
 ```
 
+### Project Structure
+
+```
+SpatialAgent/
+├── spatialagent/
+│   ├── agent/              # Agent implementation
+│   ├── skill/              # Skill templates (17 guided workflows)
+│   ├── tool/               # Tool implementations (72 tools)
+│   └── hooks.py            # Event hooks
+├── data/                   # Reference databases (CellMarker, PanglaoDB, CZI catalog)
+├── resource/               # Dependencies and external packages
+├── notebooks/              # Example notebooks
+├── docs/                   # Documentation
+├── main.ipynb              # Quick start notebook
+└── setup_env.sh            # Environment setup
+```
+
 ### Ollama and vLLM
 
 In the notebook setup cell, choose the model ID that matches your server.
@@ -64,23 +81,6 @@ llm = make_llm("my-model")
 
 Include `api_key` in the mapping if required. Local chat has zero API cost.
 Embeddings and web search are configured separately.
-
-### Project Structure
-
-```
-SpatialAgent/
-├── spatialagent/
-│   ├── agent/              # Agent implementation
-│   ├── skill/              # Skill templates (17 guided workflows)
-│   ├── tool/               # Tool implementations (72 tools)
-│   └── hooks.py            # Event hooks
-├── data/                   # Reference databases (CellMarker, PanglaoDB, CZI catalog)
-├── resource/               # Dependencies and external packages
-├── notebooks/              # Example notebooks
-├── docs/                   # Documentation
-├── main.ipynb              # Quick start notebook
-└── setup_env.sh            # Environment setup
-```
 
 ### Citation
 

@@ -102,7 +102,6 @@ AZURE_API_VERSION = "2025-04-01-preview"
 # NOTE: We ensure good support for the models listed here. Other models (e.g., o-mini, gemini-flash)
 # are not guaranteed to be fully supported by the current implementation.
 COST_RATES = {
-    "local": {"input": 0.0, "output": 0.0},
     # OpenAI/Azure (2025+) - same models available via both endpoints
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-5": {"input": 1.25, "output": 10.00},
@@ -127,6 +126,7 @@ COST_RATES = {
     "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {"input": 3.00, "output": 15.00},
     "us.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 0.80, "output": 4.00},
     "us.anthropic.claude-opus-4-5-20251101-v1:0": {"input": 15.00, "output": 75.00},
+    "local": {"input": 0.0, "output": 0.0},
 }
 
 
