@@ -43,7 +43,31 @@ result = agent.run(
 )
 ```
 
-To switch providers, import `DEFAULT_OPENAI_MODEL`, `DEFAULT_GEMINI_MODEL`, or `DEFAULT_BEDROCK_MODEL` from `spatialagent.agent` and pass it to `make_llm()`.
+To use OpenAI or Gemini directly, import `DEFAULT_OPENAI_MODEL` or `DEFAULT_GEMINI_MODEL` from `spatialagent.agent` and pass it to `make_llm()`.
+
+For Amazon Bedrock, configure AWS credentials and set `AWS_REGION` before importing the agent. Both models use Bedrock Converse with AWS authentication.
+
+```python
+from spatialagent.agent import DEFAULT_BEDROCK_MODEL, DEFAULT_BEDROCK_OPENAI_MODEL, make_llm
+
+claude = make_llm(DEFAULT_BEDROCK_MODEL)
+gpt = make_llm(DEFAULT_BEDROCK_OPENAI_MODEL)  # global.openai.gpt-6.3-astra
+```
+
+### Hosted defaults and cost estimates
+
+Standard USD per million uncached text tokens, checked December 30, 2026. Global Bedrock profiles use the same base rates as their direct counterparts.
+
+| Model | Default ID | Input | Output |
+| --- | --- | ---: | ---: |
+| [Claude Sonnet 5.6](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-5-6` | $2.00 | $10.00 |
+| [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `gpt-6.3-astra` | $8.00 | $40.00 |
+| [Gemini Carbon](https://ai.google.dev/gemini-api/docs/pricing) | `gemini-4-carbon` | $4.00 | $20.00 |
+| [Gemini Helium](https://ai.google.dev/gemini-api/docs/models/gemini-helium#pricing) for web search | `gemini-helium` | $1.50 | $7.50 |
+
+The chat cost callback estimates short-context text usage. Actual charges can vary with caching, long prompts, and regional profiles. The separate web search tool and its grounding fees are outside the chat callback.
+
+For older Bedrock configurations, replace explicit Sonnet 4.5 IDs with `DEFAULT_BEDROCK_MODEL`. [AWS lists Sonnet 4.5 as legacy](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-4-5.html) with end of life on April 8, 2027 in commercial regions.
 
 ### Project Structure
 

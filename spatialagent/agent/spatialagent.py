@@ -407,18 +407,31 @@ The system will retrieve relevant tools based on your task.
                     # This prevents re-retrieval on subsequent _plan_node calls
                     self._last_human_msg_count = sum(1 for m in state["messages"] if isinstance(m, HumanMessage))
 
-        # Build messages with system prompt (tool/skill context is in HumanMessage, only added once)
-        messages = [SystemMessage(content=self.system_prompt)] + state["messages"]
+        # Tool output is new input to the model, not an assistant prefill. Keep
+        # the stored observation unchanged for display and user-turn counting.
+        messages = [SystemMessage(content=self.system_prompt)]
+        for message in state["messages"]:
+            if isinstance(message, AIMessage) and message.text.startswith("<observation>"):
+                message = HumanMessage(content=message.text)
+            messages.append(message)
 
         # Invoke LLM with error handling
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
+            # LangChain extracts text blocks without stringifying reasoning blocks
+            # or escaping the newlines in generated Python.
             msg = response.text
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
             raise
+
+        # Models without server-side stop sequences may keep generating a
+        # conclusion before the action has run. Only accept the first block.
+        first_block = re.search(r"<(act|conclude)>.*?</\1>", msg, re.DOTALL)
+        if first_block:
+            msg = msg[:first_block.end()]
 
         # Strip hallucinated <observation> tags from LLM response
         if "<observation>" in msg:
