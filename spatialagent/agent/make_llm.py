@@ -11,6 +11,10 @@ DEFAULT_OPENAI_MODEL = "gpt-5"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
 
+# Local model IDs must match the IDs served by the endpoint.
+DEFAULT_OLLAMA_MODEL = "qwen3.6:35b"
+DEFAULT_VLLM_MODEL = "nvidia/Qwen3.6-35B-A3B-NVFP4"
+
 # Default stop sequences - prevent multiple action blocks and observation hallucination
 DEFAULT_STOP_SEQUENCES = ["</act>", "</conclude>"]
 
@@ -60,6 +64,11 @@ def _is_bedrock_model(model: str) -> bool:
 
 
 # Model configurations
+LOCAL_MODELS = {
+    DEFAULT_OLLAMA_MODEL: {"base_url": "http://127.0.0.1:11434/v1"},
+    DEFAULT_VLLM_MODEL: {"base_url": "http://127.0.0.1:8000/v1"},
+}
+
 # supports_temp: whether the model supports temperature parameter
 # supports_stop: whether the model supports stop sequences parameter
 AZURE_MODELS = {
@@ -117,6 +126,7 @@ COST_RATES = {
     "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {"input": 3.00, "output": 15.00},
     "us.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 0.80, "output": 4.00},
     "us.anthropic.claude-opus-4-5-20251101-v1:0": {"input": 15.00, "output": 75.00},
+    "local": {"input": 0.0, "output": 0.0},
 }
 
 
@@ -184,7 +194,9 @@ def make_llm(
     """
     Create LLM instance. Supports OpenAI, Azure OpenAI, Anthropic, Bedrock, and Google Gemini.
 
-    Configuration priority:
+    Models registered in LOCAL_MODELS use their OpenAI-compatible endpoint.
+
+    Hosted configuration priority:
         1. AZURE_API_KEY + AZURE_API_ENDPOINT set → Azure OpenAI
         2. Model name detection (gemini-*, claude-*, gpt-*, etc.)
 
@@ -208,22 +220,22 @@ def make_llm(
     if streaming:
         callbacks.append(StreamingStdOutCallbackHandler())
     if track_cost:
-        callbacks.append(CostCallback(model))
+        callbacks.append(CostCallback("local" if model in LOCAL_MODELS else model))
 
-    # # Custom OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, etc.) - currently not used
-    # custom_base_url = os.environ.get("CUSTOM_MODEL_BASE_URL", "")
-    # custom_api_key = os.environ.get("CUSTOM_MODEL_API_KEY", "EMPTY")
-    # if custom_base_url:
-    #     from langchain_openai import ChatOpenAI
-    #     return ChatOpenAI(
-    #         model=model,
-    #         base_url=custom_base_url,
-    #         api_key=custom_api_key if custom_api_key else "EMPTY",
-    #         callbacks=callbacks,
-    #         temperature=temperature,
-    #         streaming=streaming,
-    #         **kwargs
-    #     )
+    # Ollama and vLLM expose OpenAI-compatible Chat Completions.
+    if model in LOCAL_MODELS:
+        from langchain_openai import ChatOpenAI
+
+        kwargs = {**LOCAL_MODELS[model], **kwargs}
+        kwargs.setdefault("api_key", "EMPTY")
+        kwargs.setdefault("stop", kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES) or None)
+        return ChatOpenAI(
+            model=model,
+            callbacks=callbacks,
+            temperature=temperature,
+            streaming=streaming,
+            **kwargs
+        )
 
     # Google Gemini (using OpenAI-compatible endpoint for consistent response format)
     if "gemini" in model:

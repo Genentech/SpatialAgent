@@ -60,6 +60,28 @@ SpatialAgent/
 └── setup_env.sh            # Environment setup
 ```
 
+### Ollama and vLLM
+
+In the notebook setup cell, choose the model ID that matches your server.
+
+```python
+from spatialagent.agent.make_llm import DEFAULT_OLLAMA_MODEL, DEFAULT_VLLM_MODEL, LOCAL_MODELS, make_llm
+
+llm = make_llm(DEFAULT_OLLAMA_MODEL)  # Ollama on port 11434
+# llm = make_llm(DEFAULT_VLLM_MODEL)  # vLLM on port 8000
+```
+
+For another model or forwarded port, register the exact ID from `/v1/models`
+before calling `make_llm`. The agent and subagents share this mapping.
+
+```python
+LOCAL_MODELS["my-model"] = {"base_url": "http://127.0.0.1:18000/v1"}
+llm = make_llm("my-model")
+```
+
+Include `api_key` in the mapping if required. Local chat has zero API cost.
+Embeddings and web search are configured separately.
+
 ### Citation
 
 ```bibtex
