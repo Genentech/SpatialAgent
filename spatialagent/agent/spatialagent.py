@@ -8,6 +8,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, System
 from langgraph.graph import StateGraph, END, START
 from langgraph.checkpoint.memory import MemorySaver
 
+from .make_llm import DEFAULT_CLAUDE_MODEL, DEFAULT_WEB_SEARCH_MODEL, make_llm
 from .make_prompt import AgentPrompts
 from .tool_system import ToolRegistry, EmbedToolRetriever, ToolExecutor, LLMToolSelector
 from .skills import SkillManager
@@ -37,13 +38,13 @@ class SpatialAgent:
         num_skills: int = 1,
         auto_interpret_figures: bool = True,
         act_timeout: int = 1800,
-        web_search_model: str = "gemini-3-flash-preview",
+        web_search_model: str | None = DEFAULT_WEB_SEARCH_MODEL,
     ):
         """
         Initialize SpatialAgent with dynamic tool loading.
 
         Args:
-            llm: Language model instance. If None, defaults to Claude Sonnet 4.5.
+            llm: Language model instance. If None, defaults to DEFAULT_CLAUDE_MODEL.
             tools: List of tool instances (LangChain tools). If None, auto-loads all tools.
             data_path: Path to reference data directory (default: "./data").
             save_path: Directory where all results should be saved (default: "./experiments").
@@ -58,13 +59,9 @@ class SpatialAgent:
             num_skills: Maximum number of skills to retrieve per query (default: 1).
             auto_interpret_figures: Automatically interpret generated figures using vision LLM (default: True).
             act_timeout: Timeout in seconds for each <act> code execution (default: 1800 = 30 minutes).
-            web_search_model: Model to use for web_search tool (default: "gemini-3-flash-preview").
-                If None, uses the agent's model. Set to a specific model like "gemini-3-flash-preview"
-                to always use that model for web search regardless of the agent's LLM.
+            web_search_model: Defaults to DEFAULT_WEB_SEARCH_MODEL. Pass None to use the agent's model.
         """
-        # Default to Claude Sonnet 4.5 if no LLM provided
         if llm is None:
-            from .make_llm import make_llm, DEFAULT_CLAUDE_MODEL
             print(f"No LLM provided, using default: {DEFAULT_CLAUDE_MODEL}", flush=True)
             llm = make_llm(DEFAULT_CLAUDE_MODEL)
         self.llm = llm
@@ -89,8 +86,6 @@ class SpatialAgent:
             model_name = "unknown"
         set_agent_model(model_name, llm)
 
-        # web_search_model: if set (default "gemini-3-flash-preview"), use that model
-        # if None, use the agent's model for web search
         self.web_search_model = web_search_model if web_search_model else model_name
 
         # Observation accumulator for deep research reports
@@ -333,7 +328,7 @@ The system will retrieve relevant tools based on your task.
             user_query = ""
             for msg in reversed(state["messages"]):
                 if isinstance(msg, HumanMessage):
-                    user_query = msg.content
+                    user_query = msg.text
                     break
 
             if user_query:
@@ -412,18 +407,31 @@ The system will retrieve relevant tools based on your task.
                     # This prevents re-retrieval on subsequent _plan_node calls
                     self._last_human_msg_count = sum(1 for m in state["messages"] if isinstance(m, HumanMessage))
 
-        # Build messages with system prompt (tool/skill context is in HumanMessage, only added once)
-        messages = [SystemMessage(content=self.system_prompt)] + state["messages"]
+        # Tool output is new input to the model, not an assistant prefill. Keep
+        # the stored observation unchanged for display and user-turn counting.
+        messages = [SystemMessage(content=self.system_prompt)]
+        for message in state["messages"]:
+            if isinstance(message, AIMessage) and message.text.startswith("<observation>"):
+                message = HumanMessage(content=message.text)
+            messages.append(message)
 
         # Invoke LLM with error handling
         try:
             logging.debug(f"Invoking LLM with {len(messages)} messages...")
             response = self.llm.invoke(messages)
-            msg = str(response.content)
+            # LangChain extracts text blocks without stringifying reasoning blocks
+            # or escaping the newlines in generated Python.
+            msg = response.text
             logging.debug(f"LLM response received, length: {len(msg)}")
         except Exception as e:
             logging.error(f"LLM invocation failed: {type(e).__name__}: {e}", exc_info=True)
             raise
+
+        # Models without server-side stop sequences may keep generating a
+        # conclusion before the action has run. Only accept the first block.
+        first_block = re.search(r"<(act|conclude)>.*?</\1>", msg, re.DOTALL)
+        if first_block:
+            msg = msg[:first_block.end()]
 
         # Strip hallucinated <observation> tags from LLM response
         if "<observation>" in msg:
@@ -461,7 +469,7 @@ The system will retrieve relevant tools based on your task.
             # Check if we already added an error message to avoid infinite loops
             error_count = sum(
                 1 for m in state["messages"]
-                if isinstance(m, AIMessage) and "There are no tags" in m.content
+                if isinstance(m, AIMessage) and "There are no tags" in m.text
             )
 
             if error_count >= 2:
@@ -722,7 +730,7 @@ The system will retrieve relevant tools based on your task.
 
     def _act_node(self, state: AgentState) -> Dict[str, Any]:
         """Act node: runs code from <act> tags using tool-based execution with timeout."""
-        last_message = state["messages"][-1].content
+        last_message = state["messages"][-1].text
         act_match = re.search(r"<act>(.*?)</act>", last_message, re.DOTALL)
 
         if not act_match:
@@ -736,7 +744,7 @@ The system will retrieve relevant tools based on your task.
         user_query = ""
         for msg in reversed(state["messages"]):
             if isinstance(msg, HumanMessage):
-                content = msg.content
+                content = msg.text
                 # Skip system context messages
                 if not content.startswith("[System Context]"):
                     user_query = content
@@ -783,7 +791,7 @@ The system will retrieve relevant tools based on your task.
             observation = f"<observation>\n{result}\n</observation>"
 
         # Log observation for deep research report
-        step_number = len([m for m in state["messages"] if isinstance(m, AIMessage) and "<act>" in str(m.content)])
+        step_number = len([m for m in state["messages"] if isinstance(m, AIMessage) and "<act>" in m.text])
         self._log_observation(
             step_number=step_number,
             code=code,
@@ -813,7 +821,7 @@ The system will retrieve relevant tools based on your task.
         if isinstance(message, HumanMessage):
             return
 
-        msg = message.content
+        msg = message.text
         if not msg or not isinstance(msg, str):
             return
 
@@ -972,8 +980,7 @@ The system will retrieve relevant tools based on your task.
                     if not conclude_reached:
                         self._print_message(messages[i])
                         # Check if this message contains conclude
-                        msg_content = messages[i].content if hasattr(messages[i], 'content') else ""
-                        if isinstance(msg_content, str) and "<conclude>" in msg_content:
+                        if "<conclude>" in messages[i].text:
                             conclude_reached = True
 
                 prev_message_count = len(messages)

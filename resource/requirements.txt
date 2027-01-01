@@ -12,6 +12,8 @@
 # Core LLM & Agent Framework
 langchain>=1.0,<2.0
 langchain-anthropic>=1.0,<2.0
+langchain-aws>=1.0,<2.0
+boto3>=1.40,<2.0
 langchain-core>=1.0,<2.0
 langchain-openai>=0.3,<1.0
 langchain-google-genai>=2.0,<3.0

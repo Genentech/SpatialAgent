@@ -14,6 +14,8 @@ from os.path import exists
 from langchain_core.tools import tool
 from pydantic import Field
 
+from ..agent.make_llm import DEFAULT_CLAUDE_MODEL
+
 # Module-level config (set via configure_subagent_tools)
 _config = {
     "save_path": "./experiments",
@@ -24,7 +26,7 @@ def configure_subagent_tools(save_path: str = "./experiments"):
     _config["save_path"] = save_path
 
 # Default model for subagent LLM calls (fallback if agent model not set)
-DEFAULT_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL
 
 
 def _get_subagent_model() -> str:
@@ -199,7 +201,7 @@ Provide a concise analysis (200-300 words) covering:
             ]
 
             response = llm.invoke(messages)
-            figure_analyses[fig_name] = response.content
+            figure_analyses[fig_name] = response.text
 
         except Exception as e:
             figure_analyses[fig_name] = f"Could not analyze: {str(e)}"
@@ -370,7 +372,7 @@ Write the complete report now. Be specific, cite the actual figures generated, a
     ]
 
     response = llm.invoke(messages)
-    report_content = response.content
+    report_content = response.text
 
     # === Add figure gallery at the end ===
     figure_gallery = "\n\n---\n\n## Appendix: Figure Gallery\n\n"
@@ -578,7 +580,7 @@ Be objective and critical. If conclusions are not supported, say so clearly."""}
             ]
 
             response = llm.invoke(messages)
-            figure_verifications[fig_name] = response.content
+            figure_verifications[fig_name] = response.text
 
         except Exception as e:
             figure_verifications[fig_name] = f"Could not verify: {str(e)}"
@@ -725,7 +727,7 @@ Recommendation: [ACCEPT / REVISE / MAJOR REVISION NEEDED]
     ]
 
     response = llm.invoke(messages)
-    verification_report = response.content
+    verification_report = response.text
 
     # Save verification report
     output_path = f"{save_path}/conclusion_verification.md"

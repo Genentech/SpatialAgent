@@ -166,7 +166,7 @@ For ANY question about gene sets, MSigDB, C6, oncogenic signatures, miRNA target
                 "num_skills": num_skills
             })
 
-            response = result.content.strip()
+            response = result.text.strip()
 
             # If response looks like verbose text (long and not a skill name), retry with stricter prompt
             if len(response) > 30 and response not in skill_names and "NO_MATCH" not in response:
@@ -186,7 +186,7 @@ For gene set membership, oncogenic signatures, miRNA, variant, or virus-host que
                 retry_result = retry_chain.invoke({
                     "task_query": query_for_matching
                 })
-                response = retry_result.content.strip()
+                response = retry_result.text.strip()
 
             if response == "NO_MATCH" or "NO_MATCH" in response:
                 logging.info("No skill template matches task")
@@ -374,7 +374,7 @@ Follow these steps systematically. You may adapt or extend the workflow based on
         # Extract key actions from messages
         actions = []
         for msg in agent_messages:
-            content = msg.content if hasattr(msg, 'content') else str(msg)
+            content = msg if isinstance(msg, str) else msg.text
             # Look for tool calls and actions
             if '<act>' in content:
                 import re
@@ -419,7 +419,7 @@ Create a reusable workflow template:""")
                 "actions": "\n".join([f"- {act[:200]}..." for act in actions[:10]])
             })
 
-            skill_content = result.content.strip()
+            skill_content = result.text.strip()
 
             # Generate skill name from task
             name_prompt = ChatPromptTemplate.from_messages([
@@ -427,7 +427,7 @@ Create a reusable workflow template:""")
                 ("user", skill_content[:300])
             ])
             name_chain = name_prompt | llm
-            skill_name = name_chain.invoke({}).content.strip()
+            skill_name = name_chain.invoke({}).text.strip()
 
             # Export the skill
             return self.export_skill(skill_name, skill_content, save_dir)

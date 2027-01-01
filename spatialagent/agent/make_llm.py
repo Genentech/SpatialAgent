@@ -6,10 +6,13 @@ import os
 from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.callbacks.streaming_stdout import StreamingStdOutCallbackHandler
 
-# Default recommended models (2025)
-DEFAULT_OPENAI_MODEL = "gpt-5"
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
-DEFAULT_GEMINI_MODEL = "gemini-3-pro-preview"
+# Hosted model defaults, verified 2026-12-30.
+DEFAULT_OPENAI_MODEL = "gpt-6.3-astra"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
+DEFAULT_GEMINI_MODEL = "gemini-4-carbon"
+DEFAULT_WEB_SEARCH_MODEL = "gemini-helium"
+DEFAULT_BEDROCK_MODEL = f"global.anthropic.{DEFAULT_CLAUDE_MODEL}"
+DEFAULT_BEDROCK_OPENAI_MODEL = f"global.openai.{DEFAULT_OPENAI_MODEL}"
 
 # Local model IDs must match the IDs served by the endpoint.
 DEFAULT_OLLAMA_MODEL = "qwen3.6:35b"
@@ -19,11 +22,14 @@ DEFAULT_VLLM_MODEL = "nvidia/Qwen3.6-35B-A3B-NVFP4"
 DEFAULT_STOP_SEQUENCES = ["</act>", "</conclude>"]
 
 # Models that don't support stop sequences (for string matching in fallback paths)
-NO_STOP_MODELS = ("gpt-5", "gpt5")
+NO_STOP_MODELS = ("gpt-5", "gpt5", DEFAULT_OPENAI_MODEL)
 
-# Bedrock model prefixes (Claude via AWS)
+# Bedrock Runtime uses cross-region inference profiles for hosted GPT models.
+BEDROCK_OPENAI_PREFIXES = ("global.openai.gpt-", "us.openai.gpt-")
 BEDROCK_MODEL_PREFIXES = (
+    *BEDROCK_OPENAI_PREFIXES,
     "anthropic.claude-",      # Standard Bedrock Claude
+    "global.anthropic.claude-",
     "us.anthropic.claude-",   # Cross-region inference
     "amazon.titan-",
     "meta.llama-",
@@ -98,34 +104,51 @@ AZURE_ENDPOINTS = {
 
 AZURE_API_VERSION = "2025-04-01-preview"
 
-# Cost rates (dollars per 1M tokens)
-# NOTE: We ensure good support for the models listed here. Other models (e.g., o-mini, gemini-flash)
-# are not guaranteed to be fully supported by the current implementation.
+# Estimated USD per 1M uncached text tokens at standard, short-context rates.
+# Excludes cache discounts, long-context premiums, and tool charges.
+# Sources checked 2026-12-30:
+# https://developers.openai.com/api/docs/models/gpt-6.3-astra
+# https://platform.claude.com/docs/en/about-claude/pricing
+# https://ai.google.dev/gemini-api/docs/pricing
+# https://ai.google.dev/gemini-api/docs/models/gemini-helium#pricing
+# https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html
 COST_RATES = {
-    # OpenAI/Azure (2025+) - same models available via both endpoints
+    DEFAULT_OPENAI_MODEL: {"input": 8.00, "output": 40.00},
+    DEFAULT_CLAUDE_MODEL: {"input": 2.00, "output": 10.00},
+    DEFAULT_GEMINI_MODEL: {"input": 4.00, "output": 20.00},
+    DEFAULT_WEB_SEARCH_MODEL: {"input": 1.50, "output": 7.50},
+    DEFAULT_BEDROCK_MODEL: {"input": 2.00, "output": 10.00},
+    DEFAULT_BEDROCK_OPENAI_MODEL: {"input": 8.00, "output": 40.00},
+    # OpenAI list prices. Azure deployment prices may vary.
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-5": {"input": 1.25, "output": 10.00},
     "gpt-5-codex": {"input": 1.25, "output": 10.00},
-    "gpt-5-pro": {"input": 2.50, "output": 20.00},
-    "gpt-5.1": {"input": 2.00, "output": 8.00},
-    "gpt-5.2": {"input": 2.50, "output": 10.00},
-    "o3": {"input": 1.25, "output": 10.00},
-    "o3-pro": {"input": 2.50, "output": 20.00},
-    "gpt-4.1": {"input": 5.00, "output": 20.00},
-    # Claude (latest)
+    "gpt-5-pro": {"input": 15.00, "output": 120.00},
+    "gpt-5.1": {"input": 1.25, "output": 10.00},
+    "gpt-5.2": {"input": 1.75, "output": 14.00},
+    "o3": {"input": 2.00, "output": 8.00},
+    "o3-pro": {"input": 20.00, "output": 80.00},
+    "gpt-4.1": {"input": 2.00, "output": 8.00},
+    # Earlier Claude IDs retained for explicit selections and historical runs.
     "claude-sonnet-4-5-20250929": {"input": 3.00, "output": 15.00},
     "claude-sonnet-4-20250514": {"input": 3.00, "output": 15.00},
     "claude-sonnet-3-7-20250219": {"input": 3.00, "output": 15.00},
-    "claude-haiku-4-5-20251001": {"input": 0.80, "output": 4.00},
-    "claude-opus-4-5-20251101": {"input": 15.00, "output": 75.00},
-    # Gemini (available models)
+    "claude-haiku-4-5-20251001": {"input": 1.00, "output": 5.00},
+    "claude-opus-4-5-20251101": {"input": 5.00, "output": 25.00},
+    # Earlier Gemini IDs
     "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
     "gemini-3-pro-preview": {"input": 2.00, "output": 12.00},
-    # AWS Bedrock Claude models (same pricing as direct Anthropic API)
+    # Global Bedrock 4.5 profiles. Sonnet 4.5 reaches EOL on 2027-04-08 in us-west-2.
+    "global.anthropic.claude-sonnet-4-5-20250929-v1:0": {"input": 3.00, "output": 15.00},
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 1.00, "output": 5.00},
+    "global.anthropic.claude-opus-4-5-20251101-v1:0": {"input": 5.00, "output": 25.00},
+    # US cross-region Bedrock profiles (10% premium for GPT and Claude 4.5+).
+    f"us.openai.{DEFAULT_OPENAI_MODEL}": {"input": 8.80, "output": 44.00},
+    f"us.anthropic.{DEFAULT_CLAUDE_MODEL}": {"input": 2.20, "output": 11.00},
     "us.anthropic.claude-sonnet-4-20250514-v1:0": {"input": 3.00, "output": 15.00},
-    "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {"input": 3.00, "output": 15.00},
-    "us.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 0.80, "output": 4.00},
-    "us.anthropic.claude-opus-4-5-20251101-v1:0": {"input": 15.00, "output": 75.00},
+    "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {"input": 3.30, "output": 16.50},
+    "us.anthropic.claude-haiku-4-5-20251001-v1:0": {"input": 1.10, "output": 5.50},
+    "us.anthropic.claude-opus-4-5-20251101-v1:0": {"input": 5.50, "output": 27.50},
     "local": {"input": 0.0, "output": 0.0},
 }
 
@@ -145,20 +168,19 @@ class CostCallback(BaseCallbackHandler):
         # Extract token usage from response (try multiple locations)
         # Note: getattr returns None if attribute exists but is None, so we use `or {}`
         llm_output = getattr(response, "llm_output", None) or {}
-        usage = llm_output.get("token_usage", {})
+        usage = llm_output.get("token_usage") or {}
 
         # Also try generations[0].message.usage_metadata (for newer LangChain versions)
         if not usage and hasattr(response, "generations") and response.generations:
             gen = response.generations[0][0]
-            if hasattr(gen, "message") and hasattr(gen.message, "usage_metadata"):
-                metadata = gen.message.usage_metadata
-                usage = {
-                    "input_tokens": metadata.get("input_tokens", 0),
-                    "output_tokens": metadata.get("output_tokens", 0),
-                }
+            usage = getattr(getattr(gen, "message", None), "usage_metadata", None) or {}
 
         input_tokens = usage.get("prompt_tokens", 0) or usage.get("input_tokens", 0)
         output_tokens = usage.get("completion_tokens", 0) or usage.get("output_tokens", 0)
+        # Gemini's OpenAI-compatible endpoint can include thinking tokens only
+        # in the total. Avoid adding them twice when completion already includes them.
+        if self.model.startswith("gemini-") and usage.get("total_tokens"):
+            output_tokens = max(output_tokens, usage["total_tokens"] - input_tokens)
 
         # Update totals
         self.total_tokens["input"] += input_tokens
@@ -206,7 +228,7 @@ def make_llm(
         AZURE_DEPLOYMENT_NAME: Azure deployment name (defaults to model name)
 
     Args:
-        model: Model name (e.g., "gpt-4o", "claude-sonnet-4-5-20250929", "gemini-2.5-pro")
+        model: Model ID or a shared default such as DEFAULT_CLAUDE_MODEL.
         temperature: Sampling temperature (0-1). Ignored for reasoning models.
         streaming: Enable streaming responses
         track_cost: Enable cost tracking (default: True)
@@ -236,6 +258,25 @@ def make_llm(
             streaming=streaming,
             **kwargs
         )
+
+    # Only direct Claude Sonnet 4.5 uses the opt-in context beta header.
+    use_1m_context = kwargs.pop("use_1m_context", False)
+    bedrock_openai = model.startswith(BEDROCK_OPENAI_PREFIXES)
+    if bedrock_openai or model == DEFAULT_OPENAI_MODEL:
+        kwargs.pop("stop", None)
+
+    # Use provider defaults for models that restrict sampling parameters.
+    if bedrock_openai or model in (
+        DEFAULT_OPENAI_MODEL,
+        DEFAULT_GEMINI_MODEL,
+        DEFAULT_CLAUDE_MODEL,
+        DEFAULT_BEDROCK_MODEL,
+        f"us.anthropic.{DEFAULT_CLAUDE_MODEL}",
+        f"anthropic.{DEFAULT_CLAUDE_MODEL}",
+    ):
+        temperature = None
+        kwargs.pop("top_p", None)
+        kwargs.pop("top_k", None)
 
     # Google Gemini (using OpenAI-compatible endpoint for consistent response format)
     if "gemini" in model:
@@ -284,8 +325,10 @@ def make_llm(
             config=bedrock_config,
         )
 
-        # Stop sequences for Bedrock
+        # GPT reasoning models reject stop sequences, including agent defaults.
         stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
+        if bedrock_openai:
+            stop_sequences = None
 
         # Use ChatBedrockConverse (newer API with proper stop_sequences support)
         return ChatBedrockConverse(
@@ -303,11 +346,11 @@ def make_llm(
         from langchain_anthropic import ChatAnthropic
 
         # Handle 1M context for Claude Sonnet 4.5 (beta)
-        if "claude-sonnet-4-5" in model and kwargs.get("use_1m_context"):
-            if "default_headers" not in kwargs:
-                kwargs["default_headers"] = {}
-            kwargs["default_headers"]["anthropic-beta"] = "context-1m-2025-08-07"
-            kwargs.pop("use_1m_context")
+        if use_1m_context and "claude-sonnet-4-5" in model:
+            kwargs["default_headers"] = {
+                **(kwargs.get("default_headers") or {}),
+                "anthropic-beta": "context-1m-2025-08-07",
+            }
 
         stop_sequences = kwargs.pop("stop_sequences", DEFAULT_STOP_SEQUENCES)
 
@@ -409,28 +452,19 @@ def make_llm(
             if not any(x in model.lower() for x in NO_STOP_MODELS):
                 model_kwargs["stop"] = stop_sequences
 
-            # O-series reasoning models don't support temperature
-            if not model.startswith(("o3", "o4")):
+            # Omit temperature for reasoning models
+            if not model.startswith(("o3", "o4", DEFAULT_OPENAI_MODEL)):
                 model_kwargs["temperature"] = temperature
 
             return ChatOpenAI(**model_kwargs)
 
-    # Unknown model
-    openai_azure_models = list(AZURE_MODELS.keys())
-    claude_models = ["claude-sonnet-4-5-20250929", "claude-haiku-4-5-20251001", "claude-opus-4-5-20251101"]
-    gemini_models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-3-pro-preview", "gemini-3-flash-preview"]
-    bedrock_models = [
-        "us.anthropic.claude-sonnet-4-20250514-v1:0",
-        "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        "us.anthropic.claude-opus-4-5-20251101-v1:0",
+    defaults = [
+        DEFAULT_OPENAI_MODEL, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_WEB_SEARCH_MODEL,
+        DEFAULT_BEDROCK_MODEL, DEFAULT_BEDROCK_OPENAI_MODEL,
     ]
-
-    supported_models = openai_azure_models + claude_models + gemini_models + bedrock_models
-
     raise ValueError(
         f"Model '{model}' not supported. "
-        f"Supported models: {', '.join(sorted(supported_models))}"
+        f"Recommended models: {', '.join(defaults)}"
     )
 
 

@@ -402,7 +402,7 @@ SELECTED TOOLS (JSON list of {self.min_tools}-{self.max_tools} tools):"""
         try:
             # Call LLM for selection
             response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response if isinstance(response, str) else response.text
 
             # Parse JSON response
             import re
@@ -448,7 +448,7 @@ Respond in JSON format:
 
         try:
             response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response if isinstance(response, str) else response.text
 
             # Parse JSON response
             import re

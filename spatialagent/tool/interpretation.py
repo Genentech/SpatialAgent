@@ -25,6 +25,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from pydantic import Field
 
+from ..agent.make_llm import DEFAULT_CLAUDE_MODEL
+
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
@@ -41,7 +43,7 @@ def configure_interpretation_tools(save_path: str = "./experiments"):
 DEFAULT_DATA_PATH = "./data"
 
 # Default model for subagent LLM calls (fallback if agent model not set)
-DEFAULT_SUBAGENT_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_SUBAGENT_MODEL = DEFAULT_CLAUDE_MODEL
 
 def _get_subagent_model() -> str:
     """Get the model to use for subagent calls.
@@ -173,7 +175,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     annotations = {}
@@ -237,7 +239,7 @@ OUTPUT FORMAT (one line per cluster, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     annotations = {}
@@ -693,7 +695,7 @@ OUTPUT FORMAT (one line per niche, no markdown):
         ]
 
     # Single LLM call for all niches
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response - only accept valid niche IDs
     annotations = {}
@@ -773,7 +775,7 @@ OUTPUT FORMAT (one line per niche, no markdown, no extra text):
 ..."""}
     ]
 
-    response = llm.invoke(messages).content
+    response = llm.invoke(messages).text
 
     # Parse response
     merged_names = {}
@@ -1041,6 +1043,6 @@ Format: One line for what you observe, then 2-3 key biological findings as bulle
     # Get interpretation
     response = llm.invoke(messages)
 
-    return response.content
+    return response.text
 
 
